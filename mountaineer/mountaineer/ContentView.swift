@@ -8,14 +8,25 @@
 import SwiftUI
 
 struct ContentView: View {
+    private let hikePlan = HikePlan.sample
+
     var body: some View {
-        VStack {
-            Image(systemName: "globe")
-                .imageScale(.large)
-                .foregroundStyle(.tint)
-            Text("Hello, world!")
+        TabView {
+            HomeView(plan: hikePlan)
+                .tabItem {
+                    Label("Home", systemImage: "house")
+                }
+
+            PlanView(plan: hikePlan)
+                .tabItem {
+                    Label("Plan", systemImage: "map")
+                }
+
+            TrainingView(plan: hikePlan)
+                .tabItem {
+                    Label("Training", systemImage: "figure.hiking")
+                }
         }
-        .padding()
     }
 }
 
