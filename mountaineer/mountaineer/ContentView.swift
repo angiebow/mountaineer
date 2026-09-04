@@ -17,14 +17,19 @@ struct ContentView: View {
                     Label("Home", systemImage: "house")
                 }
 
-            PlanView(plan: hikePlan)
-                .tabItem {
-                    Label("Plan", systemImage: "map")
-                }
-
             TrainingView(plan: hikePlan)
                 .tabItem {
                     Label("Training", systemImage: "figure.hiking")
+                }
+
+            InventoryView(plan: hikePlan)
+                .tabItem {
+                    Label("Inventory", systemImage: "backpack.fill")
+                }
+
+            PlanView(plan: hikePlan)
+                .tabItem {
+                    Label("Plan", systemImage: "map")
                 }
         }
     }

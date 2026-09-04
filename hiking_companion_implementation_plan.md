@@ -1,346 +1,460 @@
-# Hiking Companion iOS Implementation Plan
+# Hiking Companion iOS Implementation Plan (Updated)
 
 ## 1. Product Goal
 
-Turn the concept in `hiking_companion_project_summary.md` into a practical SwiftUI app that supports the hiking lifecycle:
+Turn the concept in `hiking_companion_project_summary.md` into a practical SwiftUI app that supports the hiking lifecycle through three distinct phases:
 
-- several days before the hike: training and readiness guidance
-- one day before the hike: packing checklist and shopping support
-- on hike day: map navigation, progress tracking, and live updates
+**Readiness** (Several days before): HealthKit-informed training recommendations and calendar-based workout scheduling
+**Inventory** (1 day before): Packing checklist with e-commerce navigation for missing items
+**Navigation** (D-Day): MapKit, real-time trail data (Strava API), weather, progress metrics, and offline snapshot support
 
-The initial app should focus on an MVP that is realistic for a student or prototype project while leaving room for future Siri, widget, and Apple ecosystem integrations.
+Integrated Apple ecosystem features:
+- Siri natural-language hike scheduling
+- WidgetKit at-a-glance readiness and inventory status
+- Live Activity for hike-day progress
+- Action Button for pause/resume on D-day
+
+The prototype prioritizes these three phases with rule-based recommendations that degrade gracefully when APIs are unavailable or permissions are denied.
 
 ---
 
 ## 2. Current App Status
 
-The current project is a minimal SwiftUI app with:
+**Phase 1 ✅ Complete:**
+- App shell with tab navigation
+- [HikePlan](mountaineer/mountaineer/Models/HikePlan.swift) model with sample data
+- [ContentView](mountaineer/mountaineer/ContentView.swift) with TabView
+- [HomeView](mountaineer/mountaineer/Views/HomeView.swift) with hike summary
 
-- [mountaineer/mountaineer/mountaineerApp.swift](mountaineer/mountaineer/mountaineerApp.swift)
-- [mountaineer/mountaineer/ContentView.swift](mountaineer/mountaineer/ContentView.swift)
-
-At this stage, the app has no data model, no navigation flow, and no platform integrations. The plan below fills that gap.
-
----
-
-## 3. Recommended App Structure
-
-### Core app architecture
-
-Use a simple SwiftUI + ViewModel architecture.
-
-- `Models/`
-  - `HikePlan`
-  - `ChecklistItem`
-  - `TrainingRecommendation`
-  - `RouteProgress`
-  - `WeatherCondition`
-  - `ShoppingSuggestion`
-- `Services/`
-  - `HealthService` (HealthKit)
-  - `WeatherService`
-  - `MapService`
-  - `ShoppingService`
-  - `PersistenceService`
-- `ViewModels/`
-  - `HikePlannerViewModel`
-  - `PackingViewModel`
-  - `HikeProgressViewModel`
-- `Views/`
-  - `HomeView`
-  - `PlanView`
-  - `TrainingView`
-  - `PackingView`
-  - `MapView`
-  - `ProgressView`
-
-### Data persistence
-
-For the MVP, use `@AppStorage` for simple preferences and `SwiftData` for hike records, packing items, and route data.
-
-This allows the user to:
-
-- save multiple hikes
-- store an upcoming hike plan
-- persist checklist state
-- keep route and progress information across app launches
+**Phase 2 ✅ In Progress:**
+- [TrainingRecommendation](mountaineer/mountaineer/Models/TrainingRecommendation.swift) model with hike-aware logic
+- [HealthService](mountaineer/mountaineer/Services/HealthService.swift) with graceful permission handling
+- [TrainingView](mountaineer/mountaineer/Views/TrainingView.swift) with readiness summary and HealthKit auth
+- [mountaineer.entitlements](mountaineer/mountaineer/mountaineer/mountaineer.entitlements) configured
 
 ---
 
-## 4. Implementation Phases
+## 3. App Architecture
 
-### Phase 1: App foundation and data modeling
+### Directory Structure
 
-#### Goal
-Build the basic app shell and data model so every later feature has a stable foundation.
-
-#### Tasks
-
-1. Replace the default `ContentView` with a tab-based or navigation-based home screen.
-2. Define the primary domain models:
-   - `HikePlan`
-   - `TrailInfo`
-   - `ChecklistItem`
-   - `TrainingPlan`
-   - `HikeProgress`
-3. Add mock seed data for sample hikes.
-4. Set up persistence layer.
-5. Create navigation structure for:
-   - Home
-   - Training
-   - Packing
-   - Hike Day
-
-#### Suggested screen flow
-
-- Home screen: next hike summary, progress state, CTA buttons
-- Plan screen: hike title, location, date, difficulty, terrain info
-- Training screen: preparation tasks and health readiness tips
-- Packing screen: checklist items + missing item suggestions
-- Progress screen: map, elevation, route progress, ETA
-
----
-
-### Phase 2: Pre-hike planning and training guidance
-
-#### Goal
-Add the “several days before the hike” experience.
-
-#### Features
-
-- Create hike plan from manual input
-- Display date, location, difficulty, and duration
-- Suggest a workout plan:
-  - cardio
-  - leg strength
-  - hiking-specific conditioning
-  - recovery
-- Optionally use HealthKit data if authorized:
-  - activity history
-  - workouts
-  - heart-rate metrics
-  - fitness trend data
-
-#### UI implementation
-
-- `TrainingView` with cards for each workout category
-- `ReadinessSummary` showing whether conditions are adequate
-- Optional `HealthKit` integration toggle for user permission
-
-#### MVP decision
-For version 1, use rule-based recommendation logic instead of advanced ML. For example:
-
-- long hike + high elevation => more endurance and leg-strength recommendations
-- rainy weather => add warm layers and weatherproof gear
+```
+mountaineer/mountaineer/
+├── Models/
+│   ├── HikePlan.swift                    ✅
+│   ├── TrainingRecommendation.swift      ✅
+│   ├── ChecklistItem.swift               (Phase 1)
+│   ├── WorkoutSchedule.swift             (Phase 2)
+│   ├── RouteProgress.swift               (Phase 4)
+│   ├── WeatherCondition.swift            (Phase 3/4)
+│   ├── TrailDataPoint.swift              (Phase 4)
+│   └── OfflineSnapshot.swift             (Phase 4)
+├── Services/
+│   ├── HealthService.swift               ✅
+│   ├── WeatherService.swift              (Phase 3)
+│   ├── ChecklistService.swift            (Phase 3)
+│   ├── StravaService.swift               (Phase 4)
+│   ├── EcommerceService.swift            (Phase 3)
+│   ├── MapService.swift                  (Phase 4)
+│   ├── OfflineSnapshotService.swift      (Phase 4)
+│   └── PersistenceService.swift          (Phase 3+)
+├── ViewModels/
+│   ├── ReadinessViewModel.swift          (Phase 2+)
+│   ├── InventoryViewModel.swift          (Phase 3)
+│   ├── NavigationViewModel.swift         (Phase 4)
+│   └── SettingsViewModel.swift           (Phase 6)
+├── Views/
+│   ├── HomeView.swift                    ✅
+│   ├── PlanView.swift                    ✅
+│   ├── TrainingView.swift                ✅
+│   ├── WorkoutScheduleView.swift         (Phase 2+)
+│   ├── InventoryView.swift               (Phase 3)
+│   ├── PackingChecklistView.swift        (Phase 3)
+│   ├── EcommerceNavigationView.swift     (Phase 3)
+│   ├── NavigationView.swift              (Phase 4)
+│   ├── MapViewContainer.swift            (Phase 4)
+│   ├── ProgressStatsView.swift           (Phase 4)
+│   ├── WeatherForecastView.swift         (Phase 4)
+│   ├── TrailDataView.swift               (Phase 4)
+│   ├── OfflineSnapshotView.swift         (Phase 4)
+│   ├── ContentView.swift                 ✅
+│   ├── TabContainer.swift                (Phase 6)
+│   └── SettingsView.swift                (Phase 6)
+├── Utilities/
+│   ├── Constants.swift                   (shared colors, strings)
+│   ├── Extensions.swift                  (Array, Date, etc.)
+│   └── Modifiers.swift                   (custom UI modifiers)
+└── Resources/
+    ├── mountaineerApp.swift              ✅
+    ├── mountaineer.entitlements          ✅
+    ├── Assets.xcassets                   (app icons, images)
+    └── Localizable.strings               (i18n, future)
+```
 
 ---
 
-### Phase 3: Packing checklist and shopping support
+## 4. Three-Phase Architecture
 
-#### Goal
-Support the “one day before the hike” experience.
+### Phase 1: Foundation ✅ DONE
 
-#### Features
+**Goal:** App shell and domain models
 
-- Generate a personalized packing checklist based on:
+**Deliverables:**
+- App entry point with TabView
+- HikePlan model with sample data
+- Basic navigation structure
+- HomeView showing hike summary
+
+---
+
+### Phase 2: Readiness (Several days before)
+
+**Goal:** Build the "several days before the hike" experience with training recommendations and calendar-based workout scheduling.
+
+**Features**
+
+**Training Recommendations**
+- Personalized workout suggestions based on:
+  - hike elevation gain
   - hike duration
-  - weather conditions
+  - difficulty level
+  - days until hike
+- Categories: cardio, leg strength, hiking-specific conditioning, recovery
+- Rule-based logic for recommendation types
+
+**HealthKit Integration**
+- Request workout history and fitness data access (with graceful fallback)
+- Show user's recent activity history as context
+- Display activity trends (optional visualization)
+
+**Workout Schedule**
+- Calendar view showing suggested workout dates
+- Visual indicators for completed vs. pending workouts
+- Sync with device calendar (if authorized)
+
+**UI implementation**
+
+- `ReadinessView`: summary card + recommended training sections
+- `WorkoutScheduleView`: calendar with upcoming workouts
+- `HealthDataSummary`: activity history cards
+- `TrainingRecommendation`: individual recommendation cards with icons and descriptions
+
+**MVP decision**
+Start with rule-based recommendations (no ML). If elevation >= 1500m, add climbing-specific prep. If hike > 6 hours, emphasize endurance. Days remaining adjust frequency suggestions (e.g., 2-3 sessions/week if 7+ days away, daily if < 3 days).
+
+**Status:** In progress (training view works, needs calendar and HealthKit data display)
+
+---
+
+### Phase 3: Inventory (1 day before)
+
+**Goal:** Support the "one day before the hike" experience with packing checklist and e-commerce navigation.
+
+**Features**
+
+**Packing Checklist**
+- Generate personalized checklist based on:
+  - hike duration
+  - weather forecast (API-driven)
   - difficulty level
   - season
-  - user preferences
-- Mark items as packed / missing
-- Suggest items to buy when missing
-- Show product/source suggestions from a shopping API or stubbed provider
+  - user-stored preferences
+- Grouped by category:
+  - navigation gear
+  - safety gear
+  - clothing
+  - food and water
+  - personal essentials
+  - emergency items
+  - weather-specific items
+- Mark items as packed or missing
+- Progress bar showing completion state
 
-#### Example checklist categories
+**E-commerce Navigation**
+- For missing items, show:
+  - category (backpack, shoes, jacket, etc.)
+  - pre-defined suggested products
+  - external links to shopping providers (e.g., Amazon, REI URLs)
+- "Find item" feature that navigates to e-commerce results
+- No direct checkout in MVP—app opens external links
 
-- navigation gear
-- safety gear
-- clothing
-- food and water
-- personal essentials
-- emergency items
+**UI implementation**
 
-#### UI implementation
+- `InventoryView`: main tab with checklist sections
+- `PackingChecklistView`: grouped checklist with checkmarks and progress
+- `EcommerceNavigationView`: show missing items with shopping links
+- `MissingItemCard`: display item category and where to buy
 
-- `PackingView` with grouped sections
-- `ChecklistItemRow` with toggle states
-- `MissingItemCard` for recommended purchases
+**MVP decision**
+Use a pre-defined item database and simple rules (e.g., if forecast.precipitationChance > 60%, add rain jacket; if elevation > 2000m, add layers). For e-commerce, link to searchable URLs rather than implementing a full shopping API. Store user's previous checklists for faster setup on future hikes.
 
-#### MVP decision
-Do not build a full e-commerce checkout flow in v1. Instead, use a simple “find item” feature that shows product categories or external links.
-
----
-
-### Phase 4: Navigation and hike-day live progress
-
-#### Goal
-Build the day-of-hike experience.
-
-#### Features
-
-- display a map view using `MapKit`
-- show route progress and current position
-- display distance remaining and elevation data
-- show ETA to summit and estimated time to finish
-- show trail status summaries
-
-#### Data model
-
-- `RouteProgress`
-  - currentDistance
-  - totalDistance
-  - elevationGain
-  - currentElevation
-  - timeRemaining
-  - etaToSummit
-
-#### UI implementation
-
-- `MapView` with route overlay
-- `ProgressHeader` card with status summary
-- `MetricsGrid` for distance/elevation/pace
-- `LiveActivity`-style compact summary view for app glanceability
-
-#### MVP decision
-The map can show a user’s current location and a preloaded route. Real-time GPS and full route tracking can be added after the core flow works.
+**Status:** Not started
 
 ---
 
-### Phase 5: Apple ecosystem integrations
+### Phase 4: Navigation (D-Day)
 
-#### Goal
-Bring the app closer to the concept document without requiring a full production system.
+**Goal:** Build the day-of-hike experience with live map, trail data, weather, and progress tracking.
 
-#### 5.1 Siri integration
+**Features**
 
-Add a lightweight Siri Intent/Shortcut layer for common actions such as:
+**Map and Navigation**
+- MapKit display with preloaded route
+- Current location tracking (with user permission)
+- Route visualization and waypoints
+- Distance markers and elevation profile
 
-- “Schedule a hike to Rinjani on September 18”
-- “What should I bring tomorrow?”
-- “How far am I from the summit?”
+**Trail Data (Strava API)**
+- Strava segment data for the route
+- Elevation profile overlay
+- Community activity on segments (optional)
+- Pace trends for similar segments
 
-This should be treated as a future-facing feature and not the foundation of v1.
+**Weather Integration**
+- Current conditions at trailhead
+- Forecast for hike duration
+- Alerts for hazardous weather
+- Temperature and wind updates
 
-#### 5.2 WidgetKit
+**Progress Metrics**
+- Current distance traveled
+- Total distance and % complete
+- Current elevation and elevation gain
+- Estimated time to summit / finish
+- Current pace and speed
+- Time elapsed and time remaining
 
-Build an upcoming hike widget that shows:
+**Offline Snapshot**
+- Download map tiles before hike
+- Save trail data and weather snapshot
+- Allows navigation without cellular/data
 
-- hike title
-- date
-- training completion state
-- packing completion state
+**UI implementation**
 
-#### 5.3 Live Activity
+- `NavigationView`: main tab with map and stats
+- `MapViewContainer`: MapKit with route overlay and current location
+- `ProgressStatsView`: card showing distance, elevation, ETA, pace
+- `WeatherForecastView`: current conditions and alerts
+- `TrailDataView`: Strava segments and elevation
+- `OfflineSnapshotView`: download button and status indicator
 
-Implement a live hike progress summary showing:
+**MVP decision**
+Start with a preloaded route and simulated location for testing. Real GPS tracking can use `CLLocationManager` for production. For offline snapshots, use MapKit snapshots and local cache. Strava data can be stubbed initially with example data; integrate Strava API later if authenticated.
 
-- progress percent
-- elevation
-- ETA
-- status text
-
-This is ideal for the D-Day experience and fits the concept document well.
-
----
-
-### Phase 6: UX polish and testing
-
-#### Goal
-Make the app feel like a usable hiking assistant rather than just a prototype.
-
-#### Tasks
-
-- finalize color system and mountain-themed branding
-- create reusable cards, list rows, and status chips
-- implement onboarding for first-time users
-- test with sample hikes and edge cases
-- validate automatic fallback when users deny HealthKit or location access
-
----
-
-## 5. Suggested MVP Scope
-
-If the goal is to deliver a realistic first release, the MVP should include:
-
-1. Create and save a hike plan
-2. Show a training recommendations view
-3. Generate a packing checklist
-4. Mark items as packed or missing
-5. Add a map and route progress screen
-6. Display a compact live progress card
-
-The full Siri, widget, and shopping integration can be deferred to a second iteration.
+**Status:** Not started
 
 ---
 
-## 6. Example Implementation Sequence
+### Phase 5: Apple Ecosystem Integrations
 
-### Sprint 1
+**Goal:** Add native Apple platform features for seamless hike scheduling, quick status checks, and live progress tracking.
 
-- app shell + tab view
-- hike model and seed data
-- Home screen
+**5.1 Siri and Shortcuts**
 
-### Sprint 2
+Add Siri intents for common actions:
 
-- training recommendations
-- HealthKit access flow
-- packing checklist
+- "Schedule a hike to Rinjani on September 18" → creates new HikePlan with date
+- "What should I bring tomorrow?" → shows today's packing status
+- "How far am I from the summit?" → reads current progress stats
+- "Start my hike" → begins live activity and location tracking
 
-### Sprint 3
+Integrate with Shortcuts app so users can build custom workflows.
 
-- MapKit route view
-- progress card and ETA logic
-- persistence for hike state
+**5.2 WidgetKit**
+
+Build multiple widget sizes showing readiness and inventory status:
+
+**Readiness Widget:**
+- upcoming hike name and date
+- training completion % (visual progress bar)
+- next suggested workout
+
+**Inventory Widget:**
+- packing completion % (visual progress bar)
+- number of missing items
+- "Shop now" quick link
+
+**Navigation Widget (lock screen):**
+- current progress % and distance
+- elevation and ETA
+- weather alert (if applicable)
+
+**5.3 Live Activity**
+
+Implement live hike progress displayed on lock screen and dynamic island:
+
+- real-time progress percentage (visual bar)
+- current elevation and elevation gain
+- estimated time to summit
+- current pace and time elapsed
+- weather alert icon (if applicable)
+- Action buttons: "Pause" and "Resume" (pause stops location tracking)
+
+**5.4 Action Button Integration**
+
+On devices with Action Button (iPhone 16+):
+
+- Hold Action Button to pause hike tracking
+- Single press to log a photo/snapshot at current location
+- Visual feedback confirms action
+
+**Status:** Not started
+
+---
+
+### Phase 6: UX Polish and Testing
+
+**Goal:** Make the app feel like a usable hiking assistant rather than just a prototype.
+
+**Tasks**
+
+- Finalize color system and mountain-themed branding
+- Create reusable cards, list rows, and status chips
+- Implement onboarding for first-time users
+- Test with sample hikes and edge cases
+- Validate automatic fallback when users deny HealthKit or location access
+- Refactor for performance and accessibility
+
+**Status:** Not started
+
+---
+
+## 5. API and Service Integrations
+
+### Phase 2 (Readiness)
+- **HealthKit**: read workouts, activity history (iOS 16+)
+- Optional: Calendar API to sync suggested workouts
+
+### Phase 3 (Inventory)
+- **Weather API**: fetch forecast for hike location/date (e.g., OpenWeatherMap, WeatherKit)
+- E-commerce links: pre-built URLs to Amazon, REI, or other retailers
+
+### Phase 4 (Navigation)
+- **MapKit**: native iOS maps, location tracking, route visualization
+- **Strava API**: trail segments, elevation data, community activity (requires auth)
+- **Weather API**: real-time updates during hike
+
+### Offline Support
+- **MapKit snapshots**: pre-download map tiles
+- **Local cache**: store trail data, weather snapshot, previous hikes
+
+---
+
+## 6. Implementation Roadmap
+
+### Sprint 1 ✅ DONE
+
+- App shell + tab navigation
+- HikePlan model and sample data
+- HomeView with hike summary
+- PlanView for hike details
+
+### Sprint 2 ✅ DONE
+
+- TrainingRecommendation model with hike-aware rules
+- HealthService with permission flow
+- TrainingView with readiness summary and HealthKit auth
+- mountaineer.entitlements configuration
+
+### Sprint 3 (NEXT)
+
+- ChecklistService with predefined items by category
+- InventoryViewModel
+- InventoryView with packing checklist
+- EcommerceNavigationView with shopping links
+- Add weather forecast stub/API integration
 
 ### Sprint 4
 
-- widget + live activity prototype
-- Siri shortcut prototype
-- UX polish
+- MapService and MapViewContainer (MapKit)
+- RouteProgress model and NavigationViewModel
+- ProgressStatsView with live metrics
+- Simulated location tracking for testing
+- OfflineSnapshotService and UI
+
+### Sprint 5
+
+- Strava API integration (trail data and segments)
+- Weather forecast API
+- Full offline snapshot (map tiles + data)
+- Weather alerts and integration into Navigation view
+
+### Sprint 6
+
+- WidgetKit: Readiness and Inventory widgets
+- Live Activity for hike-day progress
+- Action Button support (iPhone 16+)
+- Siri Shortcuts for common queries
+- Settings view for user preferences
+
+### Sprint 7
+
+- Onboarding flow
+- UX polish and theming
+- Accessibility audit
+- Performance optimization
+- Testing and bug fixes
 
 ---
 
 ## 7. Recommended Technical Priorities
 
-### Highest priority
+### Foundation (Phases 1–2)
+- SwiftUI with MVVM structure ✅
+- `HikePlan` and domain models ✅
+- `HealthService` and HealthKit permission flow ✅
 
-- SwiftUI architecture
-- `MapKit`
-- `HealthKit`
-- `SwiftData`
-- `WidgetKit` and `Live Activity` after core screens are stable
+### Phase 3 (Inventory)
+- `ChecklistService` with pre-defined items
+- Weather forecast API (stub or real)
+- E-commerce URL builder
+- SwiftData for persistence
 
-### Lower priority for later
+### Phase 4 (Navigation)
+- `MapKit` with route overlay
+- `CLLocationManager` for GPS
+- Progress metrics and ETA calculation
+- Offline snapshot download and storage
 
-- AI-generated recommendations
-- advanced e-commerce search
-- social media integration
-- complex voice command orchestration
+### Phase 5 (Apple Ecosystem)
+- `WidgetKit` for readiness and inventory
+- `Live Activity` for hike-day updates
+- `Siri.Intents` for voice commands
+- Action Button integration
+
+### Lower priority for v2+
+- Advanced ML-based recommendations
+- Full Strava API integration
+- Complex e-commerce search
+- Detailed elevation gain/loss graphs
+- Social sharing and post-hike reviews
 
 ---
 
-## 8. Practical Recommendation
+## 8. Prototype Architecture Summary
 
-The strongest path is to build the app in layers:
+The lo-fi prototype shows a three-phase linear journey that repeats for each hike:
 
-1. first, the hike planning and checklist flow
-2. next, the hike-day progress experience
-3. then, HealthKit, widgets, and Siri
+```
+[Several days before] → [1 day before] → [D-Day] → [Post-hike review]
+    READINESS              INVENTORY        NAVIGATION
+       ↓                      ↓                  ↓
+  Train, prepare      Pack, acquire      Navigate, track
+  (HealthKit)         (E-commerce)       (MapKit, Strava, Weather)
+       ↓                      ↓                  ↓
+  Calendar view       Checklist view     Map view + metrics
+  HealthData cards    Shopping links     Trail data + weather
+  Recommendations     Progress bar       Offline snapshot
+```
 
-This approach keeps the app usable early while staying faithful to the concept document.
+Each phase has a dedicated tab, and Apple ecosystem features (Siri, Widgets, Live Activity, Action Button) enhance without replacing the core UI.
 
 ---
 
-## 9. Next Step
+## 9. Next Immediate Steps
 
-Implement the first milestone in code:
-
-- a `HomeView`
-- a `HikePlan` model
-- a `TrainingView`
-- a `PackingView`
-- a `ProgressView`
-
-Then connect these screens to a small set of mock data and persist the user’s next hike.
+1. **Complete Phase 2 (Readiness)**: Add `WorkoutScheduleView` and calendar integration
+2. **Implement Phase 3 (Inventory)**: Build `InventoryView` and `PackingChecklistView`
+3. **Add weather API stub**: Integrate forecast into inventory and navigation views
+4. **Implement Phase 4 (Navigation)**: Build map view and progress metrics
+5. **Test full three-phase flow**: Create a sample hike and navigate from Readiness → Inventory → Navigation
