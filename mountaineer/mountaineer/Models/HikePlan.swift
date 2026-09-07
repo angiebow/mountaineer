@@ -12,14 +12,14 @@ struct HikePlan: Identifiable, Codable {
     var summary: String
     var checklist: [ChecklistItem]
 
-    var formattedDate: String {
+    nonisolated var formattedDate: String {
         let formatter = DateFormatter()
         formatter.dateStyle = .medium
         formatter.timeStyle = .none
         return formatter.string(from: date)
     }
 
-    static let sample = HikePlan(
+    nonisolated static let sample = HikePlan(
         id: UUID(),
         name: "Mount Rinjani Summit",
         location: "Lombok, Indonesia",
@@ -39,7 +39,7 @@ struct HikePlan: Identifiable, Codable {
         ]
     )
 
-    static let samples: [HikePlan] = [sample]
+    nonisolated static let samples: [HikePlan] = [sample]
 }
 
 struct ChecklistItem: Identifiable, Codable {
