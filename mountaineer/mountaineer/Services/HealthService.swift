@@ -1,10 +1,51 @@
 import Foundation
 import Combine
-import HealthKit
+@preconcurrency import HealthKit
+
+struct RecentActivitySummary {
+    let workoutCount: Int
+    let totalDuration: TimeInterval
+    let lastWorkoutDate: Date?
+    let lastWorkoutName: String?
+
+    var totalMinutes: Int {
+        Int(totalDuration / 60)
+    }
+}
+
+struct WorkoutEntry: Identifiable {
+    let id = UUID()
+    let name: String
+    let date: Date
+    let duration: TimeInterval
+
+    var durationMinutes: Int {
+        Int(duration / 60)
+    }
+}
+
+struct HealthActivitySummary {
+    var stepCount: Double?
+    var activeEnergyBurned: Double?
+    var distanceMeters: Double?
+    var flightsClimbed: Double?
+    var restingHeartRate: Double?
+
+    var distanceKilometers: Double? {
+        distanceMeters.map { $0 / 1000 }
+    }
+
+    var hasAnyValue: Bool {
+        stepCount != nil || activeEnergyBurned != nil || distanceMeters != nil || flightsClimbed != nil || restingHeartRate != nil
+    }
+}
 
 @MainActor
 final class HealthService: ObservableObject {
     @Published private(set) var authorizationState: AuthorizationState = .notRequested
+    @Published private(set) var recentActivity: RecentActivitySummary?
+    @Published private(set) var recentWorkouts: [WorkoutEntry] = []
+    @Published private(set) var activitySummary: HealthActivitySummary?
 
     enum AuthorizationState {
         case notRequested
@@ -15,6 +56,36 @@ final class HealthService: ObservableObject {
     }
 
     private let healthStore = HKHealthStore()
+    private let workoutType = HKObjectType.workoutType()
+
+    private lazy var readTypes: Set<HKObjectType> = {
+        var types: Set<HKObjectType> = [workoutType]
+        let identifiers: [HKQuantityTypeIdentifier] = [
+            .stepCount, .activeEnergyBurned, .distanceWalkingRunning, .flightsClimbed, .restingHeartRate
+        ]
+        for identifier in identifiers {
+            if let type = HKQuantityType.quantityType(forIdentifier: identifier) {
+                types.insert(type)
+            }
+        }
+        return types
+    }()
+
+    init() {
+        guard HKHealthStore.isHealthDataAvailable() else {
+            authorizationState = .unavailable
+            return
+        }
+
+        // HealthKit hides granted vs. denied read access for privacy, but it does
+        // still report `.notDetermined` accurately per type until that specific
+        // type has been included in a `requestAuthorization` call the user acted
+        // on. Check every type we read, not just one, so adding a new metric
+        // later doesn't get silently skipped because an older type was already
+        // answered.
+        let hasUndeterminedType = readTypes.contains { healthStore.authorizationStatus(for: $0) == .notDetermined }
+        authorizationState = hasUndeterminedType ? .notRequested : .authorized
+    }
 
     func requestAuthorization() async {
         guard HKHealthStore.isHealthDataAvailable() else {
@@ -23,13 +94,151 @@ final class HealthService: ObservableObject {
         }
 
         authorizationState = .requesting
-        let workoutType = HKObjectType.workoutType()
 
         do {
-            try await healthStore.requestAuthorization(toShare: [], read: [workoutType])
+            try await healthStore.requestAuthorization(toShare: [], read: readTypes)
             authorizationState = .authorized
+            await fetchRecentActivity()
         } catch {
             authorizationState = .denied
+        }
+    }
+
+    func fetchRecentActivity() async {
+        guard HKHealthStore.isHealthDataAvailable() else {
+            print("[HealthService] HealthKit is not available on this device/simulator.")
+            return
+        }
+
+        for type in readTypes {
+            let status = healthStore.authorizationStatus(for: type)
+            print("[HealthService] authorizationStatus for \(type): \(status.rawValue) (0=notDetermined, 1=sharingDenied, 2=sharingAuthorized)")
+        }
+
+        let workouts = await fetchWorkouts()
+        print("[HealthService] fetched \(workouts.count) workout(s) in the last 7 days")
+        recentWorkouts = workouts.map {
+            WorkoutEntry(name: Self.displayName(for: $0.workoutActivityType), date: $0.startDate, duration: $0.duration)
+        }
+
+        let totalDuration = workouts.reduce(0) { $0 + $1.duration }
+        recentActivity = RecentActivitySummary(
+            workoutCount: workouts.count,
+            totalDuration: totalDuration,
+            lastWorkoutDate: workouts.first?.startDate,
+            lastWorkoutName: workouts.first.map { Self.displayName(for: $0.workoutActivityType) }
+        )
+
+        let steps = await fetchSum(.stepCount, unit: .count())
+        let activeEnergy = await fetchSum(.activeEnergyBurned, unit: .kilocalorie())
+        let distance = await fetchSum(.distanceWalkingRunning, unit: .meter())
+        let flights = await fetchSum(.flightsClimbed, unit: .count())
+        let restingHeartRate = await fetchMostRecentQuantity(
+            .restingHeartRate,
+            unit: HKUnit.count().unitDivided(by: .minute())
+        )
+
+        activitySummary = HealthActivitySummary(
+            stepCount: steps,
+            activeEnergyBurned: activeEnergy,
+            distanceMeters: distance,
+            flightsClimbed: flights,
+            restingHeartRate: restingHeartRate
+        )
+    }
+
+    private func fetchWorkouts() async -> [HKWorkout] {
+        let predicate = Self.last7DaysPredicate()
+        let sortDescriptor = NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: false)
+
+        return await withCheckedContinuation { (continuation: CheckedContinuation<[HKWorkout], Never>) in
+            let query = HKSampleQuery(
+                sampleType: workoutType,
+                predicate: predicate,
+                limit: HKObjectQueryNoLimit,
+                sortDescriptors: [sortDescriptor]
+            ) { _, samples, error in
+                if let error {
+                    print("[HealthService] workout query error: \(error.localizedDescription)")
+                }
+                continuation.resume(returning: (samples as? [HKWorkout]) ?? [])
+            }
+            healthStore.execute(query)
+        }
+    }
+
+    private func fetchSum(_ identifier: HKQuantityTypeIdentifier, unit: HKUnit) async -> Double? {
+        guard let quantityType = HKQuantityType.quantityType(forIdentifier: identifier) else {
+            print("[HealthService] \(identifier) is not a valid quantity type on this OS version.")
+            return nil
+        }
+        let predicate = Self.last7DaysPredicate()
+
+        let quantity: HKQuantity? = await withCheckedContinuation { continuation in
+            let query = HKStatisticsQuery(
+                quantityType: quantityType,
+                quantitySamplePredicate: predicate,
+                options: .cumulativeSum
+            ) { _, statistics, error in
+                if let error {
+                    print("[HealthService] \(identifier) sum query error: \(error.localizedDescription)")
+                }
+                continuation.resume(returning: statistics?.sumQuantity())
+            }
+            healthStore.execute(query)
+        }
+
+        let value = quantity?.doubleValue(for: unit)
+        if let value {
+            print("[HealthService] \(identifier) sum = \(value)")
+        } else {
+            print("[HealthService] \(identifier) sum = nil")
+        }
+        return value
+    }
+
+    private func fetchMostRecentQuantity(_ identifier: HKQuantityTypeIdentifier, unit: HKUnit) async -> Double? {
+        guard let quantityType = HKQuantityType.quantityType(forIdentifier: identifier) else {
+            print("[HealthService] \(identifier) is not a valid quantity type on this OS version.")
+            return nil
+        }
+        let sortDescriptor = NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: false)
+
+        let quantity: HKQuantity? = await withCheckedContinuation { continuation in
+            let query = HKSampleQuery(
+                sampleType: quantityType,
+                predicate: nil,
+                limit: 1,
+                sortDescriptors: [sortDescriptor]
+            ) { _, samples, error in
+                if let error {
+                    print("[HealthService] \(identifier) latest-sample query error: \(error.localizedDescription)")
+                }
+                let sample = (samples as? [HKQuantitySample])?.first
+                continuation.resume(returning: sample?.quantity)
+            }
+            healthStore.execute(query)
+        }
+
+        return quantity?.doubleValue(for: unit)
+    }
+
+    private static func last7DaysPredicate() -> NSPredicate {
+        let sevenDaysAgo = Calendar.current.date(byAdding: .day, value: -7, to: Date()) ?? Date()
+        return HKQuery.predicateForSamples(withStart: sevenDaysAgo, end: Date(), options: .strictStartDate)
+    }
+
+    private static func displayName(for type: HKWorkoutActivityType) -> String {
+        switch type {
+        case .hiking: return "Hiking"
+        case .walking: return "Walking"
+        case .running: return "Running"
+        case .cycling: return "Cycling"
+        case .traditionalStrengthTraining, .functionalStrengthTraining: return "Strength training"
+        case .yoga: return "Yoga"
+        case .coreTraining: return "Core training"
+        case .stairClimbing: return "Stair climbing"
+        default: return "Workout"
         }
     }
 }
