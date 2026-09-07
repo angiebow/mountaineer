@@ -8,20 +8,18 @@
 import SwiftUI
 
 struct ContentView: View {
-    private var hikePlan: HikePlan {
-        HikeStore.nextPlan()
-    }
+    private let hikePlan = HikePlan.sample
 
     var body: some View {
         TabView {
-            HikesView(plan: hikePlan)
+            HomeView(plan: hikePlan)
                 .tabItem {
-                    Label("Hikes", systemImage: "mountain.2.fill")
+                    Label("Home", systemImage: "house")
                 }
 
             TrainingView(plan: hikePlan)
                 .tabItem {
-                    Label("Readiness", systemImage: "heart.text.square.fill")
+                    Label("Training", systemImage: "figure.hiking")
                 }
 
             InventoryView(plan: hikePlan)
@@ -29,9 +27,9 @@ struct ContentView: View {
                     Label("Inventory", systemImage: "backpack.fill")
                 }
 
-            HikeNavigationView(plan: hikePlan)
+            PlanView(plan: hikePlan)
                 .tabItem {
-                    Label("Navigation", systemImage: "map.fill")
+                    Label("Plan", systemImage: "map")
                 }
         }
     }
