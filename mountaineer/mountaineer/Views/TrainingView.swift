@@ -7,58 +7,89 @@ struct TrainingView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    readinessSummary
+                VStack(alignment: .leading, spacing: 16) {
+                    HeroHeader(
+                        badgeIcon: "heart.text.square.fill",
+                        badgeText: "Readiness",
+                        title: "Training Readiness",
+                        subtitle: "\(plan.difficulty) · \(plan.elevationGain) m gain",
+                        backgroundIcon: "figure.hiking"
+                    )
 
-                    Text("Recommended preparation")
-                        .font(.title3.weight(.semibold))
+                    GlassStatBar(
+                        value: daysUntilText,
+                        label: "Days to Prepare",
+                        icon: "calendar.badge.clock"
+                    )
+                    .padding(.horizontal, 20)
+                    .offset(y: -32)
+                    .padding(.bottom, -32)
 
-                    ForEach(plan.trainingRecommendations) { recommendation in
-                        TrainingRow(recommendation: recommendation)
+                    HStack(spacing: 12) {
+                        StatTile(
+                            title: "Difficulty",
+                            value: plan.difficulty,
+                            subtitle: "trail rating",
+                            icon: "flag.fill",
+                            tint: Theme.accent
+                        )
+                        StatTile(
+                            title: "Sessions",
+                            value: "\(plan.trainingRecommendations.count)",
+                            subtitle: "recommended",
+                            icon: "bolt.fill",
+                            tint: Theme.cardBackgroundElevated
+                        )
                     }
+                    .padding(.horizontal, 20)
+
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Recommended preparation")
+                            .font(.title3.weight(.semibold))
+                            .foregroundStyle(.white)
+
+                        ForEach(plan.trainingRecommendations) { recommendation in
+                            TrainingRow(recommendation: recommendation)
+                        }
+                    }
+                    .padding(.horizontal, 20)
 
                     healthSection
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 20)
                 }
-                .padding()
             }
-            .navigationTitle("Training")
+            .screenBackground()
+            .navigationTitle("Readiness")
+            .navigationBarTitleDisplayMode(.inline)
         }
     }
 
-    private var readinessSummary: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label("Hike readiness", systemImage: "mountain.2.fill")
-                .font(.headline)
-
-            Text("Prepare for a \(plan.difficulty.lowercased()) hike with \(plan.elevationGain) m of elevation gain and about \(plan.durationHours) hours on trail.")
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding()
-        .background(Color(.secondarySystemBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+    private var daysUntilText: String {
+        let days = Calendar.current.dateComponents([.day], from: Date(), to: plan.date).day ?? 0
+        return days > 0 ? "\(days)" : "Today"
     }
 
     private var healthSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             Label("Use your activity history", systemImage: "heart.text.square.fill")
                 .font(.headline)
+                .foregroundStyle(.white)
 
             Text(healthMessage)
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.textSecondary)
 
             if healthService.authorizationState == .notRequested {
                 Button("Connect Health") {
                     Task { await healthService.requestAuthorization() }
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(Theme.accent)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding()
-        .background(Color(.secondarySystemBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .darkCardStyle(cornerRadius: Theme.cornerRadiusMedium)
     }
 
     private var healthMessage: String {
@@ -84,28 +115,29 @@ private struct TrainingRow: View {
         HStack(alignment: .top, spacing: 14) {
             Image(systemName: recommendation.systemImage)
                 .font(.title3)
-                .foregroundStyle(color)
-                .frame(width: 28)
+                .foregroundStyle(.white)
+                .frame(width: 34, height: 34)
+                .background(color)
+                .clipShape(Circle())
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(recommendation.title)
                     .font(.headline)
+                    .foregroundStyle(.white)
                 Text(recommendation.detail)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.textSecondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding()
-        .background(Color(.secondarySystemBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .darkCardStyle()
     }
 
     private var color: Color {
         switch recommendation.tint {
         case "red": return .red
         case "orange": return .orange
-        case "green": return .green
+        case "green": return Theme.accent
         default: return .blue
         }
     }
@@ -113,4 +145,5 @@ private struct TrainingRow: View {
 
 #Preview {
     TrainingView(plan: .sample)
+        .preferredColorScheme(.dark)
 }

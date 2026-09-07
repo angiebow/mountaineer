@@ -1,0 +1,145 @@
+import SwiftUI
+
+struct HikesView: View {
+    let plan: HikePlan
+
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var plans: [HikePlan] = []
+
+    private var primaryPlan: HikePlan {
+        plans.first ?? plan
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    HeroHeader(
+                        badgeIcon: "figure.hiking",
+                        badgeText: "Hiking",
+                        title: primaryPlan.name,
+                        subtitle: "\(primaryPlan.location) · \(primaryPlan.formattedDate)",
+                        backgroundIcon: "mountain.2.fill"
+                    )
+
+                    GlassStatBar(
+                        value: daysUntilText,
+                        label: "Days Until Summit",
+                        icon: "calendar"
+                    )
+                    .padding(.horizontal, 20)
+                    .offset(y: -32)
+                    .padding(.bottom, -32)
+
+                    HStack(spacing: 12) {
+                        StatTile(
+                            title: "Elevation",
+                            value: "\(primaryPlan.elevationGain)",
+                            subtitle: "meters gain",
+                            icon: "mountain.2.fill",
+                            tint: Theme.accent
+                        )
+                        StatTile(
+                            title: "Duration",
+                            value: "\(primaryPlan.durationHours)",
+                            subtitle: "hours on trail",
+                            icon: "clock.fill",
+                            tint: Theme.cardBackgroundElevated
+                        )
+                    }
+                    .padding(.horizontal, 20)
+
+                    summaryCard
+                        .padding(.horizontal, 20)
+
+                    if plans.count > 1 {
+                        otherJourneys
+                            .padding(.horizontal, 20)
+                    }
+
+                    addHikeButton
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 20)
+                }
+            }
+            .screenBackground()
+            .navigationTitle("Hikes")
+            .navigationBarTitleDisplayMode(.inline)
+            .onAppear {
+                plans = HikeStore.loadPlans()
+            }
+            .onChange(of: scenePhase) { _, newPhase in
+                if newPhase == .active {
+                    plans = HikeStore.loadPlans()
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: HikeStore.plansDidChangeNotification)) { _ in
+                plans = HikeStore.loadPlans()
+            }
+        }
+    }
+
+    private var daysUntilText: String {
+        let days = Calendar.current.dateComponents([.day], from: Date(), to: primaryPlan.date).day ?? 0
+        return days > 0 ? "\(days)" : "Today"
+    }
+
+    private var otherJourneys: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Other journeys")
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(.white)
+
+            ForEach(Array(plans.dropFirst())) { journey in
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(journey.name)
+                            .font(.headline)
+                            .foregroundStyle(.white)
+                        Text("\(journey.location) · \(journey.formattedDate)")
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+
+                    Spacer()
+                }
+                .darkCardStyle()
+            }
+        }
+    }
+
+    private var summaryCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Trip overview")
+                .font(.headline)
+                .foregroundStyle(.white)
+
+            Text(plan.summary)
+                .font(.subheadline)
+                .foregroundStyle(Theme.textSecondary)
+
+            Text(plan.weather)
+                .font(.caption)
+                .foregroundStyle(Theme.textSecondary)
+        }
+        .darkCardStyle(cornerRadius: Theme.cornerRadiusMedium)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var addHikeButton: some View {
+        Button {
+            // Hike creation flow will be connected next.
+        } label: {
+            Label("Add a New Hike", systemImage: "plus.circle.fill")
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 6)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(Theme.accent)
+    }
+}
+
+#Preview {
+    HikesView(plan: .sample)
+        .preferredColorScheme(.dark)
+}

@@ -12,6 +12,7 @@ struct EcommerceNavigationView: View {
                 }
                 .padding()
             }
+            .screenBackground()
             .navigationTitle("Find Item")
             .navigationBarTitleDisplayMode(.inline)
         }
@@ -21,25 +22,25 @@ struct EcommerceNavigationView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(item.title)
                 .font(.title2.weight(.semibold))
+                .foregroundStyle(.white)
 
             Label(item.category, systemImage: "tag.fill")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.textSecondary)
 
             Text("Open a shopping link below to find and purchase this item.")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.textSecondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding()
-        .background(Color(.secondarySystemBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .darkCardStyle(cornerRadius: Theme.cornerRadiusMedium)
     }
 
     private var shoppingLinksSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Where to buy")
                 .font(.headline)
+                .foregroundStyle(.white)
 
             VStack(spacing: 10) {
                 ForEach(item.suggestedSources, id: \.name) { source in
@@ -47,9 +48,7 @@ struct EcommerceNavigationView: View {
                 }
             }
         }
-        .padding()
-        .background(Color(.secondarySystemBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .darkCardStyle(cornerRadius: Theme.cornerRadiusMedium)
     }
 
     private func shoppingLink(source: ShoppingSource) -> some View {
@@ -60,20 +59,20 @@ struct EcommerceNavigationView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(source.name)
                                 .font(.headline)
-                                .foregroundStyle(.blue)
+                                .foregroundStyle(Theme.accent)
 
                             Text("Search for '\(item.title)'")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Theme.textSecondary)
                         }
 
                         Spacer()
 
                         Image(systemName: "arrow.up.right")
-                            .foregroundStyle(.blue)
+                            .foregroundStyle(Theme.accent)
                     }
                     .padding()
-                    .background(Color(.quaternarySystemFill))
+                    .background(Theme.cardBackgroundElevated)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
             }

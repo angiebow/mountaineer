@@ -8,18 +8,23 @@
 import SwiftUI
 
 struct ContentView: View {
-    private let hikePlan = HikePlan.sample
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var refreshToken = UUID()
+
+    private var hikePlan: HikePlan {
+        HikeStore.nextPlan()
+    }
 
     var body: some View {
         TabView {
-            HomeView(plan: hikePlan)
+            HikesView(plan: hikePlan)
                 .tabItem {
-                    Label("Home", systemImage: "house")
+                    Label("Hikes", systemImage: "mountain.2.fill")
                 }
 
             TrainingView(plan: hikePlan)
                 .tabItem {
-                    Label("Training", systemImage: "figure.hiking")
+                    Label("Readiness", systemImage: "heart.text.square.fill")
                 }
 
             InventoryView(plan: hikePlan)
@@ -27,10 +32,20 @@ struct ContentView: View {
                     Label("Inventory", systemImage: "backpack.fill")
                 }
 
-            PlanView(plan: hikePlan)
+            HikeNavigationView(plan: hikePlan)
                 .tabItem {
-                    Label("Plan", systemImage: "map")
+                    Label("Navigation", systemImage: "map.fill")
                 }
+        }
+        .id(refreshToken)
+        .tint(Theme.accent)
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .active {
+                refreshToken = UUID()
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: HikeStore.plansDidChangeNotification)) { _ in
+            refreshToken = UUID()
         }
     }
 }
