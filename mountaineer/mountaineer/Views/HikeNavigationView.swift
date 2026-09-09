@@ -151,6 +151,18 @@ struct HikeNavigationView: View {
     private func geocodeDestinationIfNeeded() async {
         guard destinationCoordinate == nil else { return }
 
+        // Prefer the summit coordinates captured when the hike was scheduled — precise,
+        // and works offline. Only fall back to geocoding the location text for older
+        // plans (or hand-entered ones) that don't have coordinates yet.
+        if let latitude = plan.latitude, let longitude = plan.longitude {
+            let coordinate = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+            destinationCoordinate = coordinate
+            cameraPosition = .region(
+                MKCoordinateRegion(center: coordinate, span: MKCoordinateSpan(latitudeDelta: 0.3, longitudeDelta: 0.3))
+            )
+            return
+        }
+
         let geocoder = CLGeocoder()
         do {
             let placemarks = try await geocoder.geocodeAddressString(plan.location)

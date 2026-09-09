@@ -5,6 +5,7 @@ struct HikesView: View {
 
     @Environment(\.scenePhase) private var scenePhase
     @State private var plans: [HikePlan] = []
+    @State private var isEditingPrimaryPlan = false
 
     private var primaryPlan: HikePlan {
         plans.first ?? plan
@@ -33,12 +34,23 @@ struct HikesView: View {
 
                     HStack(spacing: 12) {
                         StatTile(
-                            title: "Elevation",
-                            value: "\(primaryPlan.elevationGain)",
-                            subtitle: "meters gain",
+                            title: "Height",
+                            value: primaryPlan.heightMeters > 0 ? "\(primaryPlan.heightMeters)" : "--",
+                            subtitle: "meters summit",
                             icon: "mountain.2.fill",
                             tint: Theme.accent
                         )
+                        StatTile(
+                            title: "Length",
+                            value: primaryPlan.lengthKilometers > 0 ? String(format: "%.1f", primaryPlan.lengthKilometers) : "--",
+                            subtitle: "km trail",
+                            icon: "point.topleft.down.curvedto.point.bottomright.up",
+                            tint: Theme.cardBackgroundElevated
+                        )
+                    }
+                    .padding(.horizontal, 20)
+
+                    HStack(spacing: 12) {
                         StatTile(
                             title: "Duration",
                             value: "\(primaryPlan.durationHours)",
@@ -46,8 +58,18 @@ struct HikesView: View {
                             icon: "clock.fill",
                             tint: Theme.cardBackgroundElevated
                         )
+                        StatTile(
+                            title: "Navigation",
+                            value: primaryPlan.latitude != nil ? "Set" : "--",
+                            subtitle: "coordinates saved",
+                            icon: "location.fill",
+                            tint: Theme.accent
+                        )
                     }
                     .padding(.horizontal, 20)
+
+                    editButton
+                        .padding(.horizontal, 20)
 
                     summaryCard
                         .padding(.horizontal, 20)
@@ -75,6 +97,12 @@ struct HikesView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: HikeStore.plansDidChangeNotification)) { _ in
                 plans = HikeStore.loadPlans()
+            }
+            .sheet(isPresented: $isEditingPrimaryPlan) {
+                EditHikePlanView(plan: primaryPlan) { updated in
+                    HikeStore.savePlan(updated)
+                    plans = HikeStore.loadPlans()
+                }
             }
         }
     }
@@ -124,6 +152,18 @@ struct HikesView: View {
         }
         .darkCardStyle(cornerRadius: Theme.cornerRadiusMedium)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var editButton: some View {
+        Button {
+            isEditingPrimaryPlan = true
+        } label: {
+            Label("Edit Hike Details", systemImage: "pencil")
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 6)
+        }
+        .buttonStyle(.bordered)
+        .tint(Theme.accent)
     }
 
     private var addHikeButton: some View {

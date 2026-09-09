@@ -4,10 +4,15 @@ import Foundation
 struct ScheduleHikeIntent: AppIntent {
     static let title: LocalizedStringResource = "Schedule a Hike"
     static let description = IntentDescription("Create an upcoming hike plan in Mountaineer.")
-    static var openAppWhenRun: Bool = true
+    // Keep the whole exchange — including resolving the mountain name — inside Siri's own
+    // voice UI. Forcing the app open while a parameter is still unresolved was pushing
+    // mountain-name resolution into an in-app picker sheet (tap-only) instead of staying
+    // in a spoken back-and-forth. The intent already reports success via spoken dialog,
+    // so the app doesn't need to open for the interaction to complete.
+    static var openAppWhenRun: Bool = false
 
-    @Parameter(title: "Trail name")
-    var trailName: String
+    @Parameter(title: "Mountain")
+    var mountain: MountainEntity
 
     @Parameter(title: "Date")
     var hikeDate: Date
@@ -20,29 +25,39 @@ struct ScheduleHikeIntent: AppIntent {
         formatter.dateStyle = .medium
         formatter.timeStyle = .none
         let dateText = formatter.string(from: hikeDate)
-        let destinationText = location.map { " to \($0)" } ?? ""
+        let resolvedLocation = location ?? mountain.region
+        let destinationText = resolvedLocation.map { " in \($0)" } ?? ""
+        let heightText = mountain.elevationMeters.map { " (\($0)m)" } ?? ""
 
+        // Read back everything Siri resolved — mountain, height, and location — so the
+        // user can catch a wrong match before it's saved. Trail length isn't something a
+        // mountain database knows (it depends on the specific route), so it's left for
+        // the user to fill in afterward in the Hikes tab.
         try await requestConfirmation(
             actionName: .custom(acceptLabel: "Schedule", acceptAlternatives: [], denyLabel: "Cancel", denyAlternatives: []),
-            dialog: "Schedule \(trailName)\(destinationText) on \(dateText)?"
+            dialog: "Schedule \(mountain.name)\(heightText)\(destinationText) on \(dateText)?"
         )
 
         let plan = HikePlan(
             id: UUID(),
-            name: trailName,
-            location: location ?? "Location to be confirmed",
+            name: mountain.name,
+            location: resolvedLocation ?? "Location to be confirmed",
             date: hikeDate,
             difficulty: "To be assessed",
             elevationGain: 0,
             durationHours: 0,
             weather: "Forecast not loaded",
             summary: "Your hike plan was created with Siri.",
-            checklist: []
+            checklist: [],
+            heightMeters: mountain.elevationMeters ?? 0,
+            lengthKilometers: 0,
+            latitude: mountain.latitude,
+            longitude: mountain.longitude
         )
 
         HikeStore.savePlan(plan)
 
-        return .result(dialog: "Your hike to \(trailName) on \(plan.formattedDate) is scheduled and added to your Hikes tab.")
+        return .result(dialog: "Your hike to \(mountain.name) on \(plan.formattedDate) is scheduled and added to your Hikes tab.")
     }
 }
 
@@ -86,7 +101,24 @@ struct MountaineerShortcuts: AppShortcutsProvider {
             intent: ScheduleHikeIntent(),
             phrases: [
                 "Schedule a hike with \(.applicationName)",
-                "Plan my next hike with \(.applicationName)"
+                "Plan my next hike with \(.applicationName)",
+                // Embedding the parameter lets the user say the mountain name in the same
+                // breath as the request — Siri's NL engine extracts that span and passes
+                // it straight to MountainEntityQuery.entities(matching:), instead of asking
+                // a separate follow-up question that was falling back to a tap-only picker.
+                // The mountain name is the LAST token in these phrases on purpose: a
+                // trailing slot with nothing after it is far more reliable for Siri's
+                // phrase parser to bound than one sandwiched between two required words
+                // (which is what "...to $mountain with mountaineer" was, and it failed to
+                // extract unfamiliar/foreign mountain names at all).
+                "Schedule a hike with \(.applicationName) to \(\.$mountain)",
+                "Plan a hike with \(.applicationName) up \(\.$mountain)"
+                // A bare "\(.applicationName) \(\.$mountain)" phrase (no verb) was tested
+                // twice live on-device and failed both times ("mountaineer hasn't added
+                // support for that with Siri"), regardless of what Siri thought it heard.
+                // It compiles and passes build-time validation but Apple's live intent
+                // classifier doesn't treat it as a valid app-shortcut invocation — a real
+                // verb in the phrase seems to be required. Don't re-add this form.
             ],
             shortTitle: "Schedule a Hike",
             systemImageName: "calendar.badge.plus"

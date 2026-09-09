@@ -46,14 +46,6 @@ struct HeroHeader: View {
 
     private var topControls: some View {
         HStack(spacing: 10) {
-            Circle()
-                .fill(.white.opacity(0.15))
-                .frame(width: 40, height: 40)
-                .overlay(
-                    Image(systemName: "person.fill")
-                        .foregroundStyle(.white)
-                )
-
             HStack(spacing: 6) {
                 Image(systemName: badgeIcon)
                     .font(.caption.weight(.bold))

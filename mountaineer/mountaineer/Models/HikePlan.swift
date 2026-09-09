@@ -11,12 +11,83 @@ struct HikePlan: Identifiable, Codable {
     var weather: String
     var summary: String
     var checklist: [ChecklistItem]
+    /// The mountain's summit elevation above sea level, in meters. 0 means unknown.
+    var heightMeters: Int
+    /// The trail distance for this specific hike, in kilometers. 0 means not yet determined —
+    /// a mountain database can tell us the summit's height, but not which route someone is
+    /// taking up it, so this is left for the user to fill in and always stays editable.
+    var lengthKilometers: Double
+    /// The summit's coordinates, used for offline navigation instead of geocoding `location`
+    /// at every launch. Nil for plans created before this existed, or when unknown.
+    var latitude: Double?
+    var longitude: Double?
+
+    init(
+        id: UUID,
+        name: String,
+        location: String,
+        date: Date,
+        difficulty: String,
+        elevationGain: Int,
+        durationHours: Int,
+        weather: String,
+        summary: String,
+        checklist: [ChecklistItem],
+        heightMeters: Int = 0,
+        lengthKilometers: Double = 0,
+        latitude: Double? = nil,
+        longitude: Double? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.location = location
+        self.date = date
+        self.difficulty = difficulty
+        self.elevationGain = elevationGain
+        self.durationHours = durationHours
+        self.weather = weather
+        self.summary = summary
+        self.checklist = checklist
+        self.heightMeters = heightMeters
+        self.lengthKilometers = lengthKilometers
+        self.latitude = latitude
+        self.longitude = longitude
+    }
+
+    // Custom decoding so hikes saved before heightMeters/lengthKilometers/latitude/longitude
+    // existed still load instead of silently vanishing (HikeStore.loadPlans treats any
+    // decode failure as "no plans").
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        location = try container.decode(String.self, forKey: .location)
+        date = try container.decode(Date.self, forKey: .date)
+        difficulty = try container.decode(String.self, forKey: .difficulty)
+        elevationGain = try container.decode(Int.self, forKey: .elevationGain)
+        durationHours = try container.decode(Int.self, forKey: .durationHours)
+        weather = try container.decode(String.self, forKey: .weather)
+        summary = try container.decode(String.self, forKey: .summary)
+        checklist = try container.decode([ChecklistItem].self, forKey: .checklist)
+        heightMeters = try container.decodeIfPresent(Int.self, forKey: .heightMeters) ?? 0
+        lengthKilometers = try container.decodeIfPresent(Double.self, forKey: .lengthKilometers) ?? 0
+        latitude = try container.decodeIfPresent(Double.self, forKey: .latitude)
+        longitude = try container.decodeIfPresent(Double.self, forKey: .longitude)
+    }
 
     var formattedDate: String {
         let formatter = DateFormatter()
         formatter.dateStyle = .medium
         formatter.timeStyle = .none
         return formatter.string(from: date)
+    }
+
+    var formattedHeight: String {
+        heightMeters > 0 ? "\(heightMeters) m" : "Unknown"
+    }
+
+    var formattedLength: String {
+        lengthKilometers > 0 ? String(format: "%.1f km", lengthKilometers) : "To be determined"
     }
 
     static let sample = HikePlan(
@@ -36,7 +107,11 @@ struct HikePlan: Identifiable, Codable {
             ChecklistItem(title: "Warm layers", isPacked: false),
             ChecklistItem(title: "First aid kit", isPacked: false),
             ChecklistItem(title: "Headlamp", isPacked: false)
-        ]
+        ],
+        heightMeters: 3726,
+        lengthKilometers: 11.5,
+        latitude: -8.4114,
+        longitude: 116.4573
     )
 
     static let samples: [HikePlan] = [sample]
