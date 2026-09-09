@@ -5,7 +5,7 @@ struct HikesView: View {
 
     @Environment(\.scenePhase) private var scenePhase
     @State private var plans: [HikePlan] = []
-    @State private var isEditingPrimaryPlan = false
+    @State private var editingPlan: HikePlan?
 
     private var primaryPlan: HikePlan {
         plans.first ?? plan
@@ -93,8 +93,8 @@ struct HikesView: View {
             .onReceive(NotificationCenter.default.publisher(for: HikeStore.plansDidChangeNotification)) { _ in
                 plans = HikeStore.loadPlans()
             }
-            .sheet(isPresented: $isEditingPrimaryPlan) {
-                EditHikePlanView(plan: primaryPlan) { updated in
+            .sheet(item: $editingPlan) { plan in
+                EditHikePlanView(plan: plan) { updated in
                     HikeStore.savePlan(updated)
                     plans = HikeStore.loadPlans()
                 }
@@ -113,27 +113,60 @@ struct HikesView: View {
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(.white)
 
+            // Plans are already sorted closest-first by HikeStore, so the primary card
+            // above is the nearest upcoming hike and this list is everything after it,
+            // in the same chronological order.
             ForEach(Array(plans.dropFirst())) { journey in
-                HStack {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(journey.name)
-                            .font(.headline)
-                            .foregroundStyle(.white)
-                        Text("\(journey.location) · \(journey.formattedDate)")
-                            .font(.subheadline)
-                            .foregroundStyle(Theme.textSecondary)
-                    }
-
-                    Spacer()
+                Button {
+                    editingPlan = journey
+                } label: {
+                    journeyRow(journey)
                 }
-                .darkCardStyle()
+                .buttonStyle(.plain)
             }
         }
     }
 
+    private func journeyRow(_ journey: HikePlan) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(journey.name)
+                        .font(.headline)
+                        .foregroundStyle(.white)
+                    Text("\(journey.location) · \(journey.formattedDate)")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.textSecondary)
+                }
+
+                Spacer()
+
+                Image(systemName: "chevron.right")
+                    .font(.caption)
+                    .foregroundStyle(Theme.textSecondary)
+            }
+
+            HStack(spacing: 16) {
+                journeyDetail(icon: "mountain.2.fill", text: journey.formattedHeight)
+                journeyDetail(icon: "point.topleft.down.curvedto.point.bottomright.up", text: journey.formattedLength)
+                journeyDetail(icon: "location.fill", text: journey.latitude != nil ? "Navigation set" : "No navigation")
+            }
+        }
+        .darkCardStyle()
+    }
+
+    private func journeyDetail(icon: String, text: String) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon)
+            Text(text)
+        }
+        .font(.caption)
+        .foregroundStyle(Theme.textSecondary)
+    }
+
     private var editButton: some View {
         Button {
-            isEditingPrimaryPlan = true
+            editingPlan = primaryPlan
         } label: {
             Label("Edit Hike Details", systemImage: "pencil")
                 .frame(maxWidth: .infinity)
