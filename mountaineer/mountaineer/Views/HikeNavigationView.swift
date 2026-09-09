@@ -14,8 +14,6 @@ struct HikeNavigationView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     HeroHeader(
-                        badgeIcon: "map.fill",
-                        badgeText: "Navigation",
                         title: "D-Day Navigation",
                         subtitle: plan.location,
                         backgroundIcon: "map.fill"

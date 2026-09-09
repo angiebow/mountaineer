@@ -9,8 +9,6 @@ struct TrainingView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     HeroHeader(
-                        badgeIcon: "heart.text.square.fill",
-                        badgeText: "Readiness",
                         title: "Training Readiness",
                         subtitle: "\(plan.difficulty) · \(plan.elevationGain) m gain",
                         backgroundIcon: "figure.hiking"

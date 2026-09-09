@@ -16,8 +16,6 @@ struct HikesView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     HeroHeader(
-                        badgeIcon: "figure.hiking",
-                        badgeText: "Hiking",
                         title: primaryPlan.name,
                         subtitle: "\(primaryPlan.location) · \(primaryPlan.formattedDate)",
                         backgroundIcon: "mountain.2.fill"
@@ -69,9 +67,6 @@ struct HikesView: View {
                     .padding(.horizontal, 20)
 
                     editButton
-                        .padding(.horizontal, 20)
-
-                    summaryCard
                         .padding(.horizontal, 20)
 
                     if plans.count > 1 {
@@ -134,24 +129,6 @@ struct HikesView: View {
                 .darkCardStyle()
             }
         }
-    }
-
-    private var summaryCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Trip overview")
-                .font(.headline)
-                .foregroundStyle(.white)
-
-            Text(plan.summary)
-                .font(.subheadline)
-                .foregroundStyle(Theme.textSecondary)
-
-            Text(plan.weather)
-                .font(.caption)
-                .foregroundStyle(Theme.textSecondary)
-        }
-        .darkCardStyle(cornerRadius: Theme.cornerRadiusMedium)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var editButton: some View {

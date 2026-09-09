@@ -10,8 +10,6 @@ struct InventoryView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     HeroHeader(
-                        badgeIcon: "backpack.fill",
-                        badgeText: "Inventory",
                         title: "Packing Checklist",
                         subtitle: "\(plan.durationHours)h hike · \(plan.elevationGain) m gain",
                         backgroundIcon: "backpack.fill"
