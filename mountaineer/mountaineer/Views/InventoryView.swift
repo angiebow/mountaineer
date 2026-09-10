@@ -2,8 +2,18 @@ import SwiftUI
 
 struct InventoryView: View {
     let plan: HikePlan
+
     @StateObject private var checklistService = ChecklistService()
     @StateObject private var weatherService = WeatherService()
+    @State private var plans: [HikePlan] = []
+    @State private var selectedPlanID: UUID?
+    @State private var isAddingItem = false
+    @State private var newItemTitle = ""
+    @State private var newItemCategory = ""
+
+    private var selectedPlan: HikePlan {
+        plans.first { $0.id == selectedPlanID } ?? plans.first ?? plan
+    }
 
     var body: some View {
         NavigationStack {
@@ -11,7 +21,7 @@ struct InventoryView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     HeroHeader(
                         title: "Packing Checklist",
-                        subtitle: "\(plan.durationHours)h hike · \(plan.elevationGain) m gain",
+                        subtitle: "\(selectedPlan.durationHours)h hike · \(selectedPlan.elevationGain) m gain",
                         backgroundIcon: "backpack.fill"
                     )
 
@@ -23,6 +33,11 @@ struct InventoryView: View {
                     .padding(.horizontal, 20)
                     .offset(y: -32)
                     .padding(.bottom, -32)
+
+                    if plans.count > 1 {
+                        planPicker
+                            .padding(.horizontal, 20)
+                    }
 
                     HStack(spacing: 12) {
                         StatTile(
@@ -45,6 +60,9 @@ struct InventoryView: View {
                     checklistSections
                         .padding(.horizontal, 20)
 
+                    addItemButton
+                        .padding(.horizontal, 20)
+
                     missingItemsSection
                         .padding(.horizontal, 20)
                         .padding(.bottom, 20)
@@ -54,8 +72,57 @@ struct InventoryView: View {
             .navigationTitle("Inventory")
             .navigationBarTitleDisplayMode(.inline)
             .task {
-                await weatherService.fetchForecast(for: plan)
-                checklistService.generateChecklist(for: plan, weather: weatherService.forecast)
+                plans = HikeStore.loadPlans()
+                if selectedPlanID == nil {
+                    selectedPlanID = plans.first?.id ?? plan.id
+                }
+                await loadChecklist(for: selectedPlan)
+            }
+            .onChange(of: selectedPlanID) { _, _ in
+                Task { await loadChecklist(for: selectedPlan) }
+            }
+            .alert("Add Item", isPresented: $isAddingItem) {
+                TextField("Item name", text: $newItemTitle)
+                TextField("Category (optional)", text: $newItemCategory)
+                Button("Cancel", role: .cancel) {
+                    newItemTitle = ""
+                    newItemCategory = ""
+                }
+                Button("Add") {
+                    checklistService.addCustomItem(title: newItemTitle, category: newItemCategory)
+                    newItemTitle = ""
+                    newItemCategory = ""
+                }
+            }
+        }
+    }
+
+    private func loadChecklist(for plan: HikePlan) async {
+        await weatherService.fetchForecast(for: plan)
+        checklistService.generateChecklist(for: plan, weather: weatherService.forecast)
+    }
+
+    private var planPicker: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                ForEach(plans) { hikePlan in
+                    Button {
+                        selectedPlanID = hikePlan.id
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(hikePlan.name)
+                                .font(.subheadline.weight(.semibold))
+                            Text(hikePlan.formattedDate)
+                                .font(.caption2)
+                                .opacity(0.7)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(hikePlan.id == selectedPlanID ? Theme.accent : Theme.cardBackgroundElevated)
+                        .foregroundStyle(.white)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                }
             }
         }
     }
@@ -80,13 +147,27 @@ struct InventoryView: View {
 
             VStack(spacing: 8) {
                 ForEach(checklistService.itemsByCategory()[category] ?? []) { item in
-                    ChecklistRowView(item: item, action: {
-                        checklistService.toggleItem(item)
-                    })
+                    ChecklistRowView(
+                        item: item,
+                        action: { checklistService.toggleItem(item) },
+                        onDelete: { checklistService.removeItem(item) }
+                    )
                 }
             }
         }
         .darkCardStyle(cornerRadius: Theme.cornerRadiusMedium)
+    }
+
+    private var addItemButton: some View {
+        Button {
+            isAddingItem = true
+        } label: {
+            Label("Add Custom Item", systemImage: "plus.circle.fill")
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 6)
+        }
+        .buttonStyle(.bordered)
+        .tint(Theme.accent)
     }
 
     private var missingItemsSection: some View {
@@ -131,30 +212,40 @@ struct InventoryView: View {
 private struct ChecklistRowView: View {
     let item: PackingItem
     let action: () -> Void
+    let onDelete: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                Image(systemName: item.isPacked ? "checkmark.circle.fill" : "circle")
-                    .font(.title3)
-                    .foregroundStyle(item.isPacked ? Theme.accent : .white.opacity(0.4))
+        HStack(spacing: 12) {
+            Button(action: action) {
+                HStack(spacing: 12) {
+                    Image(systemName: item.isPacked ? "checkmark.circle.fill" : "circle")
+                        .font(.title3)
+                        .foregroundStyle(item.isPacked ? Theme.accent : .white.opacity(0.4))
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(item.title)
-                        .font(.subheadline)
-                        .foregroundStyle(.white)
-                        .strikethrough(item.isPacked)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.title)
+                            .font(.subheadline)
+                            .foregroundStyle(.white)
+                            .strikethrough(item.isPacked)
 
-                    if item.isWeatherDependent {
-                        Text("Weather-dependent")
-                            .font(.caption)
-                            .foregroundStyle(.orange)
+                        if item.isWeatherDependent {
+                            Text("Weather-dependent")
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                        }
                     }
                 }
-
-                Spacer()
+                .contentShape(Rectangle())
             }
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+
+            Spacer()
+
+            Button(action: onDelete) {
+                Image(systemName: "xmark.circle.fill")
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            .buttonStyle(.plain)
         }
     }
 }

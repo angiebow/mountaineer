@@ -6,18 +6,21 @@ final class ChecklistService: ObservableObject {
     @Published var items: [PackingItem] = []
     private var hikeID: UUID?
 
+    /// Builds this plan's checklist by merging the generated template with whatever was
+    /// already saved for it — so items the user added themselves, and packed/unpacked
+    /// state, both survive being regenerated (e.g. when the weather forecast changes).
     func generateChecklist(for hikePlan: HikePlan, weather: WeatherForecast? = nil) {
         hikeID = hikePlan.id
 
-        let freshItems = hikePlan.generatePackingList(weather: weather)
-        let savedPackedByTitle = Dictionary(
-            uniqueKeysWithValues: (ChecklistStore.loadChecklist(for: hikePlan.id) ?? []).map { ($0.title, $0.isPacked) }
-        )
+        let templateItems = hikePlan.generatePackingList(weather: weather)
+        let saved = ChecklistStore.loadChecklist(for: hikePlan.id)
 
-        items = freshItems.map { item in
-            var item = item
-            item.isPacked = savedPackedByTitle[item.title] ?? false
-            return item
+        if let saved, !saved.isEmpty {
+            let savedTitles = Set(saved.map(\.title))
+            let newFromTemplate = templateItems.filter { !savedTitles.contains($0.title) }
+            items = (saved + newFromTemplate).sorted { $0.category < $1.category }
+        } else {
+            items = templateItems
         }
 
         persist()
@@ -28,6 +31,24 @@ final class ChecklistService: ObservableObject {
             items[index].isPacked.toggle()
             persist()
         }
+    }
+
+    func addCustomItem(title: String, category: String) {
+        let trimmedTitle = title.trimmingCharacters(in: .whitespaces)
+        let trimmedCategory = category.trimmingCharacters(in: .whitespaces)
+        guard !trimmedTitle.isEmpty else { return }
+
+        items.append(PackingItem(
+            title: trimmedTitle,
+            category: trimmedCategory.isEmpty ? "Custom" : trimmedCategory,
+            suggestedSources: []
+        ))
+        persist()
+    }
+
+    func removeItem(_ item: PackingItem) {
+        items.removeAll { $0.id == item.id }
+        persist()
     }
 
     private func persist() {
