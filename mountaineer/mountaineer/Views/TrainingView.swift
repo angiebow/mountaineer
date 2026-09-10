@@ -3,6 +3,8 @@ import SwiftUI
 struct TrainingView: View {
     let plan: HikePlan
     @StateObject private var healthService = HealthService()
+    @State private var activeHeartRateText = ""
+    @State private var recoveryHeartRateText = ""
 
     var body: some View {
         NavigationStack {
@@ -43,6 +45,17 @@ struct TrainingView: View {
 
                     healthSection
                         .padding(.horizontal, 20)
+
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Readiness Checks")
+                            .font(.title3.weight(.semibold))
+                            .foregroundStyle(.white)
+
+                        difficultyCard
+                        cardioRecoveryCard
+                        enduranceCard
+                    }
+                    .padding(.horizontal, 20)
 
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Recommended preparation")
@@ -199,6 +212,141 @@ struct TrainingView: View {
             return "Health data is unavailable on this device. The general preparation plan is still ready to use."
         case .denied:
             return "Health access was not enabled. You can continue with the general preparation plan."
+        }
+    }
+
+    // MARK: - Readiness checks
+
+    private var difficultyCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Trail Difficulty", systemImage: "figure.hiking")
+                .font(.headline)
+                .foregroundStyle(.white)
+
+            if let result = ReadinessCalculator.difficulty(distanceKilometers: plan.lengthKilometers, elevationGainMeters: plan.elevationGain) {
+                HStack(spacing: 12) {
+                    readinessMetric(value: String(format: "%.0f", result.rating), label: "difficulty score")
+                    readinessMetric(value: String(format: "%.1f", result.energyMiles), label: "energy miles")
+                }
+
+                Text(result.label)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.accent)
+
+                Text("Based on the SoCalHiker difficulty rating (√(2 × distance × elevation gain)) and the Paul Petzoldt Energy Miles formula used by NOLS.")
+                    .font(.caption)
+                    .foregroundStyle(Theme.textSecondary)
+            } else {
+                Text("Add this hike's trail length and elevation gain in the Hikes tab to see a difficulty score.")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.textSecondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .darkCardStyle(cornerRadius: Theme.cornerRadiusMedium)
+    }
+
+    private var cardioRecoveryCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Cardio Recovery Test", systemImage: "heart.fill")
+                .font(.headline)
+                .foregroundStyle(.white)
+
+            Text("Step up and down a 12–17\" step for 15 minutes wearing a pack loaded to about 10% of your body weight. Measure your heart rate the instant you stop, then again exactly 1 minute later.")
+                .font(.caption)
+                .foregroundStyle(Theme.textSecondary)
+
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Active bpm")
+                        .font(.caption2)
+                        .foregroundStyle(Theme.textSecondary)
+                    TextField("e.g. 150", text: $activeHeartRateText)
+                        .keyboardType(.numberPad)
+                        .textFieldStyle(.roundedBorder)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("1-min recovery bpm")
+                        .font(.caption2)
+                        .foregroundStyle(Theme.textSecondary)
+                    TextField("e.g. 115", text: $recoveryHeartRateText)
+                        .keyboardType(.numberPad)
+                        .textFieldStyle(.roundedBorder)
+                }
+            }
+
+            if let activeHR = Double(activeHeartRateText), let restHR = Double(recoveryHeartRateText) {
+                let result = ReadinessCalculator.heartRateRecovery(activeHeartRate: activeHR, oneMinuteRestHeartRate: restHR)
+                HStack {
+                    readinessMetric(value: String(format: "%.0f", result.hrr), label: "bpm recovered")
+                    Spacer()
+                    Text(result.verdict.rawValue)
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(color(for: result.verdict))
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .darkCardStyle(cornerRadius: Theme.cornerRadiusMedium)
+    }
+
+    private var enduranceCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Endurance Check", systemImage: "hourglass")
+                .font(.headline)
+                .foregroundStyle(.white)
+
+            if let neededHours = ReadinessCalculator.naismithHours(distanceKilometers: plan.lengthKilometers, elevationGainMeters: plan.elevationGain) {
+                Text("Naismith's Rule estimates this hike needs about \(String(format: "%.1f", neededHours)) hours of continuous effort.")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.textSecondary)
+
+                if let longestWalk = healthService.longestWalkDuration {
+                    let longestHours = longestWalk / 3600
+                    HStack {
+                        readinessMetric(value: String(format: "%.1f", longestHours), label: "longest training walk (h)")
+                        Spacer()
+                        Text(longestHours >= neededHours ? "Ready" : "Not Ready")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(longestHours >= neededHours ? Theme.accent : .red)
+                    }
+
+                    if longestHours < neededHours {
+                        Text("Your longest recent training walk is shorter than this hike's estimated duration — your muscles may not yet have the fatigue resistance for the full trail.")
+                            .font(.caption)
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                } else {
+                    Text("Connect Health and log a training walk to compare against this hike's estimated duration.")
+                        .font(.caption)
+                        .foregroundStyle(Theme.textSecondary)
+                }
+            } else {
+                Text("Add this hike's trail length and elevation gain in the Hikes tab to estimate required endurance.")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.textSecondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .darkCardStyle(cornerRadius: Theme.cornerRadiusMedium)
+    }
+
+    private func readinessMetric(value: String, label: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(value)
+                .font(.title3.weight(.bold))
+                .foregroundStyle(.white)
+            Text(label)
+                .font(.caption2)
+                .foregroundStyle(Theme.textSecondary)
+        }
+    }
+
+    private func color(for verdict: ReadinessCalculator.RecoveryVerdict) -> Color {
+        switch verdict {
+        case .ready: return Theme.accent
+        case .borderline: return .orange
+        case .notReady: return .red
         }
     }
 }

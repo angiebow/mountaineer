@@ -1,0 +1,78 @@
+import Foundation
+
+/// Hiking-readiness formulas drawn from established backpacking/sports-science sources:
+/// the Shenandoah/SoCalHiker difficulty rating, the Paul Petzoldt (NOLS) Energy Miles
+/// formula, Naismith's Rule for trail time, and a standard heart-rate-recovery field
+/// test. None of these are original research — they're widely published estimates, so
+/// treat their outputs as guidance, not certainty.
+enum ReadinessCalculator {
+    // MARK: - Trail difficulty (SoCalHiker-style rating + Petzoldt Energy Miles)
+
+    struct DifficultyResult {
+        let rating: Double
+        let energyMiles: Double
+        let label: String
+    }
+
+    /// - Parameters:
+    ///   - distanceKilometers: one-way or round-trip trail length, whatever the plan stores.
+    ///   - elevationGainMeters: total elevation gain for the route.
+    static func difficulty(distanceKilometers: Double, elevationGainMeters: Int) -> DifficultyResult? {
+        guard distanceKilometers > 0, elevationGainMeters > 0 else { return nil }
+
+        let distanceMiles = distanceKilometers * 0.621371
+        let elevationGainFeet = Double(elevationGainMeters) * 3.28084
+
+        let rating = (2 * distanceMiles * elevationGainFeet).squareRoot()
+        let energyMiles = distanceMiles + (elevationGainFeet / 500)
+
+        return DifficultyResult(rating: rating, energyMiles: energyMiles, label: label(forRating: rating))
+    }
+
+    private static func label(forRating rating: Double) -> String {
+        switch rating {
+        case ..<50: return "Easiest"
+        case 50..<100: return "Moderate"
+        case 100..<150: return "Moderately Strenuous"
+        case 150..<200: return "Strenuous"
+        default: return "Very Strenuous"
+        }
+    }
+
+    // MARK: - Cardio recovery (Hiking Step Test / Heart Rate Recovery)
+
+    enum RecoveryVerdict: String {
+        case ready = "Ready"
+        case borderline = "Borderline"
+        case notReady = "Not Ready"
+    }
+
+    /// - Parameters:
+    ///   - activeHeartRate: heart rate (bpm) measured immediately after the 15-minute step test.
+    ///   - oneMinuteRestHeartRate: heart rate (bpm) measured exactly 1 minute later.
+    static func heartRateRecovery(activeHeartRate: Double, oneMinuteRestHeartRate: Double) -> (hrr: Double, verdict: RecoveryVerdict) {
+        let hrr = activeHeartRate - oneMinuteRestHeartRate
+        let verdict: RecoveryVerdict
+        if hrr > 30 {
+            verdict = .ready
+        } else if hrr < 20 {
+            verdict = .notReady
+        } else {
+            verdict = .borderline
+        }
+        return (hrr, verdict)
+    }
+
+    // MARK: - Endurance (Naismith's Rule time-to-fatigue check)
+
+    /// Baseline trail duration per Naismith's Rule: allow 1 hour per 3 miles, plus 1
+    /// hour per 2000 feet of elevation gain.
+    static func naismithHours(distanceKilometers: Double, elevationGainMeters: Int) -> Double? {
+        guard distanceKilometers > 0, elevationGainMeters > 0 else { return nil }
+
+        let distanceMiles = distanceKilometers * 0.621371
+        let elevationGainFeet = Double(elevationGainMeters) * 3.28084
+
+        return (distanceMiles / 3) + (elevationGainFeet / 2000)
+    }
+}

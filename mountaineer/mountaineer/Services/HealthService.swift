@@ -46,6 +46,9 @@ final class HealthService: ObservableObject {
     @Published private(set) var recentActivity: RecentActivitySummary?
     @Published private(set) var recentWorkouts: [WorkoutEntry] = []
     @Published private(set) var activitySummary: HealthActivitySummary?
+    /// Longest single walking/hiking workout in the last 90 days — used as a proxy for
+    /// "longest continuous training walk to date" in the endurance readiness check.
+    @Published private(set) var longestWalkDuration: TimeInterval?
 
     enum AuthorizationState {
         case notRequested
@@ -145,6 +148,34 @@ final class HealthService: ObservableObject {
             flightsClimbed: flights,
             restingHeartRate: restingHeartRate
         )
+
+        longestWalkDuration = await fetchLongestWalkDuration()
+    }
+
+    private func fetchLongestWalkDuration(daysBack: Int = 90) async -> TimeInterval? {
+        let start = Calendar.current.date(byAdding: .day, value: -daysBack, to: Date()) ?? Date()
+        let datePredicate = HKQuery.predicateForSamples(withStart: start, end: Date(), options: .strictStartDate)
+        let activityPredicate = HKQuery.predicateForWorkouts(with: .walking)
+        let hikingPredicate = HKQuery.predicateForWorkouts(with: .hiking)
+        let typePredicate = NSCompoundPredicate(orPredicateWithSubpredicates: [activityPredicate, hikingPredicate])
+        let predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [datePredicate, typePredicate])
+
+        let workouts: [HKWorkout] = await withCheckedContinuation { continuation in
+            let query = HKSampleQuery(
+                sampleType: workoutType,
+                predicate: predicate,
+                limit: HKObjectQueryNoLimit,
+                sortDescriptors: nil
+            ) { _, samples, error in
+                if let error {
+                    print("[HealthService] longest-walk query error: \(error.localizedDescription)")
+                }
+                continuation.resume(returning: (samples as? [HKWorkout]) ?? [])
+            }
+            healthStore.execute(query)
+        }
+
+        return workouts.map(\.duration).max()
     }
 
     private func fetchWorkouts() async -> [HKWorkout] {

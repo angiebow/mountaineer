@@ -6,6 +6,7 @@ struct EditHikePlanView: View {
     @State private var plan: HikePlan
     @State private var heightText: String
     @State private var lengthText: String
+    @State private var elevationGainText: String
     @State private var latitudeText: String
     @State private var longitudeText: String
 
@@ -15,6 +16,7 @@ struct EditHikePlanView: View {
         _plan = State(initialValue: plan)
         _heightText = State(initialValue: plan.heightMeters > 0 ? "\(plan.heightMeters)" : "")
         _lengthText = State(initialValue: plan.lengthKilometers > 0 ? String(plan.lengthKilometers) : "")
+        _elevationGainText = State(initialValue: plan.elevationGain > 0 ? "\(plan.elevationGain)" : "")
         _latitudeText = State(initialValue: plan.latitude.map { String($0) } ?? "")
         _longitudeText = State(initialValue: plan.longitude.map { String($0) } ?? "")
         self.onSave = onSave
@@ -33,6 +35,10 @@ struct EditHikePlanView: View {
                 Section("Length") {
                     TextField("Trail distance in km", text: $lengthText)
                         .keyboardType(.decimalPad)
+                }
+                Section("Elevation Gain") {
+                    TextField("Meters gained on this route", text: $elevationGainText)
+                        .keyboardType(.numberPad)
                 }
                 Section("Location") {
                     TextField("Location", text: $plan.location)
@@ -66,6 +72,7 @@ struct EditHikePlanView: View {
         var updated = plan
         updated.heightMeters = Int(heightText) ?? 0
         updated.lengthKilometers = Double(lengthText) ?? 0
+        updated.elevationGain = Int(elevationGainText) ?? 0
         updated.latitude = Double(latitudeText)
         updated.longitude = Double(longitudeText)
         onSave(updated)
