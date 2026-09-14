@@ -1,0 +1,95 @@
+# Plan vs. Implementation — Gap Analysis
+
+Companion to `agentic_workflow_foundation_models.md`. Compares the FigJam findings
+boards (data-source research, readiness formulas, agentic architecture diagrams) against
+the current state of the codebase.
+
+---
+
+## 1. Agentic orchestrator — 5 of 6 planned tools, and no Siri path
+
+- `HikeAssistantService.swift:39-46` registers `findMountain`, `scheduleHike`,
+  `getHikingProgress`, `checkReadiness`, `generatePackingList`, `getHealthSummary` — but
+  **`getRoute`** (in the plan's tool catalog and sequence diagram) was never implemented
+  or wired in.
+- **`findProduct`** is explicitly flagged "not yet built" in the doc itself —
+  `EcommerceNavigationView.swift` only generates static shopping search-links, it's not
+  exposed as a callable tool or backed by a real product API.
+- Both of the plan's headline sequence diagrams start with **Siri speech-to-text →
+  Foundation Model**. What's actually built is an in-app **text** chat inside
+  `HikesView.swift` (lines 125-196). Siri today still only talks to the old fixed-phrase
+  `AppIntents` in `HikeIntents.swift` — a completely separate, unconnected path. So
+  "Schedule a hike to Merbabu this Friday" spoken to Siri doesn't run through
+  `findMountain`/`scheduleHike` as diagrammed.
+- The doc's own open question #3 (hard confirmation gate before mutating) is still
+  open — `HikeAssistantTools.swift:40-46` explicitly comments that "confirm before
+  scheduling" is only a prompt convention, not an enforced gate like the AppIntent's
+  `requestConfirmation`.
+- `schedule_reminder` (marked "future tool" in the diagram) — correctly not built yet.
+
+## 2. Trail geometry data source (Board 1 findings) — not implemented at all
+
+- The research weighed OpenStreetMap/Overpass API for real trail geometry ("sum the
+  segment distances for an actual computed length") vs. Google Places. None of that
+  made it into the app: `MountainDatabase.swift` is a static hardcoded list of summit
+  points only (name, region, elevation, one lat/long) — no route/track data.
+- Trail length and elevation gain are still plain manual text fields in
+  `EditHikePlanView.swift:74-75`. Since `ReadinessCalculator` and `checkReadiness`
+  consume exactly those two numbers, readiness math is only as good as what the user
+  types in — there's no real-data backing yet.
+
+## 3. Navigation tab
+
+- Summit point + user location on the map — done (`HikeNavigationView.swift`),
+  matching the plan.
+- No actual trail route polyline drawn (just two markers, no path) — since there's no
+  route geometry source (see §2).
+- "Add Snapshot" button is a stub with a TODO comment
+  (`HikeNavigationView.swift:161-168`).
+
+## 4. Readiness — mostly complete, one omission
+
+- Steps/difficulty, Cardio/HRR, and Endurance/Naismith formulas are all correctly
+  implemented in `ReadinessCalculator.swift`.
+- But `CheckReadinessTool` (the one the assistant calls) only reports difficulty +
+  Naismith — it deliberately skips the cardio/HRR check because that needs a live
+  manual heart-rate test input. So asking the assistant "Am I ready?" gives 2 of the 3
+  signals, not the full picture the Readiness tab shows.
+
+---
+
+## Priority
+
+Biggest gaps to close next: wire Siri into the Foundation Model session (or accept
+text-chat as the actual entry point and update the doc), add `getRoute`, and decide on
+a real trail-geometry data source (OSM/Overpass) instead of manual length/elevation
+entry — that last one is what the whole Readiness tab's accuracy depends on.
+
+---
+
+## Point 1 — executed (see AppIntents/AskAssistantIntent.swift, Services/PendingHikeStore.swift)
+
+- Added `getRoute` as a Tool (`HikeAssistantTools.swift`), wrapping the same
+  summit-coordinate/distance logic `HikeNavigationView` uses.
+- Added a hard confirmation gate: `scheduleHike` now only stages a hike via
+  `PendingHikeStore` (file-backed); `HikeStore.savePlan` is only ever called from a
+  native SwiftUI Confirm button in `HikesView`, which the model can't trigger itself.
+  This closes doc §7's open question for both entry points below.
+- Added `AskAssistantIntent` as a Siri/Shortcuts entry point into the same
+  Foundation Model session the in-app chat uses (shared via
+  `HikeAssistantService.tools`/`.instructions`).
+  - **Real SDK constraint hit during build:** App Shortcut phrases can only
+    interpolate `AppEntity`/`AppEnum` parameters — a free-text `String` (`query`)
+    can't be a phrase slot at all (hard compile error: "Invalid parameter type.
+    AppEntity and AppEnum are the only allowed types for query"). Siri's on-device
+    phrase parser needs a closed, enumerable domain to bind a speech span to; open
+    dictation has no such domain.
+  - So `AskAssistantIntent` is **not** registered in `MountaineerShortcuts` — it has
+    no custom trigger phrase. It's still reachable via Siri/Shortcuts through the
+    generic "[Intent title] with [App]" invocation every `AppIntent` gets for free,
+    with `requestValueDialog` prompting for `query` if unspoken — just less natural
+    than the other three intents' custom phrases.
+  - Net effect: the plan's "Schedule a hike to Merbabu this Friday" via a natural
+    single Siri phrase still isn't achievable through this intent as designed. A
+    real fix needs a different shape — e.g. an `AppEnum` of common intents/mountains,
+    or accepting the generic invocation phrasing as the actual UX.

@@ -6,15 +6,38 @@ struct HikesView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var plans: [HikePlan] = []
     @State private var editingPlan: HikePlan?
+    @State private var pendingHike: PendingHike?
+
+    @StateObject private var healthService: HealthService
+    @StateObject private var locationService: LocationService
+    @StateObject private var assistant: HikeAssistantService
+    @State private var draftText = ""
 
     private var primaryPlan: HikePlan {
         plans.first ?? plan
+    }
+
+    init(plan: HikePlan) {
+        self.plan = plan
+        let health = HealthService()
+        let location = LocationService()
+        _healthService = StateObject(wrappedValue: health)
+        _locationService = StateObject(wrappedValue: location)
+        _assistant = StateObject(wrappedValue: HikeAssistantService(healthService: health, locationService: location))
     }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    if let pendingHike {
+                        pendingHikeCard(pendingHike)
+                            .padding(.horizontal, 20)
+                    }
+
+                    assistantSection
+                        .padding(.horizontal, 20)
+
                     HeroHeader(
                         title: primaryPlan.name,
                         subtitle: "\(primaryPlan.location) · \(primaryPlan.formattedDate)",
@@ -84,14 +107,25 @@ struct HikesView: View {
             .navigationBarTitleDisplayMode(.inline)
             .onAppear {
                 plans = HikeStore.loadPlans()
+                pendingHike = PendingHikeStore.load()
+            }
+            .task {
+                if healthService.authorizationState == .authorized {
+                    await healthService.fetchRecentActivity()
+                }
+                assistant.start()
             }
             .onChange(of: scenePhase) { _, newPhase in
                 if newPhase == .active {
                     plans = HikeStore.loadPlans()
+                    pendingHike = PendingHikeStore.load()
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: HikeStore.plansDidChangeNotification)) { _ in
                 plans = HikeStore.loadPlans()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: PendingHikeStore.didChangeNotification)) { _ in
+                pendingHike = PendingHikeStore.load()
             }
             .sheet(item: $editingPlan) { plan in
                 EditHikePlanView(plan: plan) { updated in
@@ -99,6 +133,136 @@ struct HikesView: View {
                     plans = HikeStore.loadPlans()
                 }
             }
+        }
+    }
+
+    /// The hard confirmation gate: the assistant's `scheduleHike` tool only ever stages
+    /// a hike here — this card, and the user's own tap, is what actually calls
+    /// `HikeStore.savePlan`. See `PendingHikeStore` for why.
+    private func pendingHikeCard(_ hike: PendingHike) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Confirm Hike", systemImage: "checkmark.seal")
+                .font(.headline)
+                .foregroundStyle(.white)
+
+            Text("\(hike.mountainName) in \(hike.region) on \(hike.formattedDate)")
+                .font(.subheadline)
+                .foregroundStyle(Theme.textSecondary)
+
+            HStack(spacing: 12) {
+                Button {
+                    confirmPendingHike(hike)
+                } label: {
+                    Label("Confirm", systemImage: "checkmark")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Theme.accent)
+
+                Button(role: .cancel) {
+                    PendingHikeStore.clear()
+                } label: {
+                    Text("Cancel")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+            }
+        }
+        .darkCardStyle(cornerRadius: Theme.cornerRadiusMedium)
+    }
+
+    private func confirmPendingHike(_ hike: PendingHike) {
+        let confirmedPlan = HikePlan(
+            id: UUID(),
+            name: hike.mountainName,
+            location: hike.region,
+            date: hike.date,
+            difficulty: "To be assessed",
+            elevationGain: 0,
+            durationHours: 0,
+            weather: "Forecast not loaded",
+            summary: "Your hike plan was created with the assistant.",
+            checklist: [],
+            heightMeters: hike.elevationMeters ?? 0,
+            lengthKilometers: 0,
+            latitude: hike.latitude,
+            longitude: hike.longitude
+        )
+
+        HikeStore.savePlan(confirmedPlan)
+        PendingHikeStore.clear()
+    }
+
+    private var assistantSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Assistant", systemImage: "sparkles")
+                .font(.headline)
+                .foregroundStyle(.white)
+
+            if let reason = assistant.unavailableReason {
+                Text(reason)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.textSecondary)
+            } else {
+                if assistant.messages.isEmpty {
+                    Text("Try: \"Schedule a hike to Merbabu next Friday\", \"Am I ready for my next hike?\", or \"What should I pack?\"")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.textSecondary)
+                } else {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(assistant.messages) { message in
+                            assistantBubble(message)
+                        }
+                    }
+                }
+
+                if assistant.isResponding {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                        Text("Thinking…")
+                            .font(.caption)
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                }
+
+                assistantComposer
+            }
+        }
+        .darkCardStyle(cornerRadius: Theme.cornerRadiusMedium)
+    }
+
+    private func assistantBubble(_ message: AssistantMessage) -> some View {
+        HStack {
+            if message.isFromUser { Spacer(minLength: 40) }
+
+            Text(message.text)
+                .font(.subheadline)
+                .foregroundStyle(.white)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(message.isFromUser ? Theme.accent : Theme.cardBackgroundElevated)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+            if !message.isFromUser { Spacer(minLength: 40) }
+        }
+    }
+
+    private var assistantComposer: some View {
+        HStack(spacing: 10) {
+            TextField("Ask the assistant...", text: $draftText, axis: .vertical)
+                .textFieldStyle(.roundedBorder)
+                .lineLimit(1...4)
+
+            Button {
+                let text = draftText
+                draftText = ""
+                Task { await assistant.send(text) }
+            } label: {
+                Image(systemName: "arrow.up.circle.fill")
+                    .font(.title2)
+                    .foregroundStyle(Theme.accent)
+            }
+            .disabled(draftText.trimmingCharacters(in: .whitespaces).isEmpty || assistant.isResponding)
         }
     }
 

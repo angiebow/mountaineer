@@ -5,6 +5,12 @@ struct TrainingView: View {
     @StateObject private var healthService = HealthService()
     @State private var activeHeartRateText = ""
     @State private var recoveryHeartRateText = ""
+    @State private var plans: [HikePlan] = []
+    @State private var selectedPlanID: UUID?
+
+    private var selectedPlan: HikePlan {
+        plans.first { $0.id == selectedPlanID } ?? plans.first ?? plan
+    }
 
     var body: some View {
         NavigationStack {
@@ -12,7 +18,7 @@ struct TrainingView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     HeroHeader(
                         title: "Training Readiness",
-                        subtitle: "\(plan.difficulty) · \(plan.elevationGain) m gain",
+                        subtitle: "\(selectedPlan.difficulty) · \(selectedPlan.elevationGain) m gain",
                         backgroundIcon: "figure.hiking"
                     )
 
@@ -25,17 +31,22 @@ struct TrainingView: View {
                     .offset(y: -32)
                     .padding(.bottom, -32)
 
+                    if plans.count > 1 {
+                        planPicker
+                            .padding(.horizontal, 20)
+                    }
+
                     HStack(spacing: 12) {
                         StatTile(
                             title: "Difficulty",
-                            value: plan.difficulty,
+                            value: selectedPlan.difficulty,
                             subtitle: "trail rating",
                             icon: "flag.fill",
                             tint: Theme.accent
                         )
                         StatTile(
                             title: "Sessions",
-                            value: "\(plan.trainingRecommendations.count)",
+                            value: "\(selectedPlan.trainingRecommendations.count)",
                             subtitle: "recommended",
                             icon: "bolt.fill",
                             tint: Theme.cardBackgroundElevated
@@ -62,7 +73,7 @@ struct TrainingView: View {
                             .font(.title3.weight(.semibold))
                             .foregroundStyle(.white)
 
-                        ForEach(plan.trainingRecommendations) { recommendation in
+                        ForEach(selectedPlan.trainingRecommendations) { recommendation in
                             TrainingRow(recommendation: recommendation)
                         }
                     }
@@ -74,6 +85,10 @@ struct TrainingView: View {
             .navigationTitle("Readiness")
             .navigationBarTitleDisplayMode(.inline)
             .task {
+                plans = HikeStore.loadPlans()
+                if selectedPlanID == nil {
+                    selectedPlanID = plans.first?.id ?? plan.id
+                }
                 if healthService.authorizationState == .authorized {
                     await healthService.fetchRecentActivity()
                 }
@@ -81,8 +96,33 @@ struct TrainingView: View {
         }
     }
 
+    private var planPicker: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                ForEach(plans) { hikePlan in
+                    Button {
+                        selectedPlanID = hikePlan.id
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(hikePlan.name)
+                                .font(.subheadline.weight(.semibold))
+                            Text(hikePlan.formattedDate)
+                                .font(.caption2)
+                                .opacity(0.7)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(hikePlan.id == selectedPlanID ? Theme.accent : Theme.cardBackgroundElevated)
+                        .foregroundStyle(.white)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                }
+            }
+        }
+    }
+
     private var daysUntilText: String {
-        let days = Calendar.current.dateComponents([.day], from: Date(), to: plan.date).day ?? 0
+        let days = Calendar.current.dateComponents([.day], from: Date(), to: selectedPlan.date).day ?? 0
         return days > 0 ? "\(days)" : "Today"
     }
 
@@ -223,7 +263,7 @@ struct TrainingView: View {
                 .font(.headline)
                 .foregroundStyle(.white)
 
-            if let result = ReadinessCalculator.difficulty(distanceKilometers: plan.lengthKilometers, elevationGainMeters: plan.elevationGain) {
+            if let result = ReadinessCalculator.difficulty(distanceKilometers: selectedPlan.lengthKilometers, elevationGainMeters: selectedPlan.elevationGain) {
                 HStack(spacing: 12) {
                     readinessMetric(value: String(format: "%.0f", result.rating), label: "difficulty score")
                     readinessMetric(value: String(format: "%.1f", result.energyMiles), label: "energy miles")
@@ -296,7 +336,7 @@ struct TrainingView: View {
                 .font(.headline)
                 .foregroundStyle(.white)
 
-            if let neededHours = ReadinessCalculator.naismithHours(distanceKilometers: plan.lengthKilometers, elevationGainMeters: plan.elevationGain) {
+            if let neededHours = ReadinessCalculator.naismithHours(distanceKilometers: selectedPlan.lengthKilometers, elevationGainMeters: selectedPlan.elevationGain) {
                 Text("Naismith's Rule estimates this hike needs about \(String(format: "%.1f", neededHours)) hours of continuous effort.")
                     .font(.subheadline)
                     .foregroundStyle(Theme.textSecondary)

@@ -141,5 +141,23 @@ struct MountaineerShortcuts: AppShortcutsProvider {
             shortTitle: "Check Progress",
             systemImageName: "figure.hiking"
         )
+        // AskAssistantIntent (below) is deliberately NOT registered here as an
+        // AppShortcut. Its `query` parameter is free-form `String`, and the build
+        // fails hard with "Invalid parameter type. AppEntity and AppEnum are the only
+        // allowed types for query" the moment a String is interpolated into a phrase —
+        // App Shortcut phrases can only bind to a closed, enumerable domain (an
+        // AppEntity's EntityQuery or an AppEnum's fixed cases), because Siri's
+        // on-device phrase parser needs that to bound a speech span reliably. Open
+        // dictation like "whatever the user asks" has no such closed set, so it can't
+        // be a phrase slot — this is the same rigidity this file's other comments
+        // already ran into, just hitting a hard compiler error instead of a silent
+        // runtime failure this time.
+        //
+        // AskAssistantIntent still works without a custom phrase: any AppIntent is
+        // automatically visible in the Shortcuts app and to Siri via its `title`, so
+        // a user can say "Hey Siri, Ask the Assistant with Mountaineer" (Siri's
+        // generic app+intent-name invocation) and Siri will prompt for `query` via
+        // `requestValueDialog` since nothing bound it in the utterance. It just can't
+        // get the more natural custom phrase the other intents above have.
     }
 }

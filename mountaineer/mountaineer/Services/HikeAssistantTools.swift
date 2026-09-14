@@ -1,0 +1,255 @@
+import Foundation
+import FoundationModels
+import CoreLocation
+
+/// Wraps `MountainDatabase.rankedMatches` — lets the model resolve a mountain name from
+/// free text (possibly misheard/misspelled) before scheduling or asking about it.
+struct FindMountainTool: Tool {
+    let name = "findMountain"
+    let description = "Looks up a mountain by name, tolerating misheard or misspelled input. Returns the best match with its elevation, region, and coordinates."
+
+    @Generable
+    struct Arguments {
+        @Guide(description: "The mountain name as heard or typed, possibly misspelled or a rough phonetic guess")
+        var query: String
+    }
+
+    func call(arguments: Arguments) async throws -> String {
+        let matches = MountainDatabase.rankedMatches(for: arguments.query, limit: 3)
+        guard let best = matches.first else {
+            return "No known mountain matches \"\(arguments.query)\". Ask the user to clarify or spell it out."
+        }
+
+        let elevationText = best.mountain.elevationMeters.map { "\($0)m" } ?? "unknown elevation"
+        var result = "Best match: \(best.mountain.name) (\(elevationText)) in \(best.mountain.region), confidence \(String(format: "%.2f", best.confidence))."
+
+        let alternatives = matches.dropFirst()
+        if !alternatives.isEmpty {
+            let names = alternatives.map(\.mountain.name).joined(separator: ", ")
+            result += " Other possible matches: \(names)."
+        }
+
+        return result
+    }
+}
+
+/// Stages a hike via `PendingHikeStore` — it never calls `HikeStore.savePlan` directly.
+/// Re-resolves the mountain internally rather than trusting the model to carry
+/// elevation/coordinates forward accurately from a prior `findMountain` call — safer
+/// than relying on the model to propagate structured data between tool calls exactly.
+///
+/// This is the hard confirmation gate called for in
+/// agentic_workflow_foundation_models.md §7: the session instructions still tell the
+/// model to confirm the mountain and date with the user before calling this tool, but
+/// that's just good conversational behavior now, not the actual safety mechanism —
+/// even if the model calls this tool eagerly or is tricked into it, nothing is
+/// persisted to the Hikes tab until the user taps Confirm on the native card in
+/// `HikesView`, which the model has no way to trigger itself. That's the same
+/// UI-level guarantee `ScheduleHikeIntent.perform()`'s `requestConfirmation` gives the
+/// declarative Siri path, reproduced for the free-form assistant path.
+struct ScheduleHikeTool: Tool {
+    let name = "scheduleHike"
+    let description = "Stages a hike to a mountain on a given date for the user to confirm. This does not save it yet — the user must confirm it inside the app before it's added to the Hikes tab. Only call this after the user has confirmed the mountain and date out loud."
+
+    @Generable
+    struct Arguments {
+        @Guide(description: "The mountain name, exactly as previously resolved by findMountain")
+        var mountainName: String
+        @Guide(description: "The hike date in YYYY-MM-DD format")
+        var date: String
+    }
+
+    func call(arguments: Arguments) async throws -> String {
+        guard let match = MountainDatabase.rankedMatches(for: arguments.mountainName, limit: 1).first else {
+            return "Could not resolve \"\(arguments.mountainName)\" to a known mountain. Call findMountain first."
+        }
+
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd"
+        guard let date = formatter.date(from: arguments.date) else {
+            return "Could not parse date \"\(arguments.date)\". Expected YYYY-MM-DD."
+        }
+
+        let mountain = match.mountain
+        let pending = PendingHike(
+            mountainName: mountain.name,
+            region: mountain.region,
+            elevationMeters: mountain.elevationMeters,
+            latitude: mountain.latitude,
+            longitude: mountain.longitude,
+            date: date
+        )
+
+        PendingHikeStore.stage(pending)
+
+        return "Staged \(mountain.name) in \(mountain.region) on \(pending.formattedDate) — open Mountaineer and tap Confirm on the Hikes tab to save it."
+    }
+}
+
+/// Wraps `HikeStore.nextPlan()` — mirrors `HikeProgressIntent`.
+struct GetHikingProgressTool: Tool {
+    let name = "getHikingProgress"
+    let description = "Gets the user's next scheduled hike: mountain, date, elevation gain, and planned duration."
+
+    @Generable
+    struct Arguments {}
+
+    func call(arguments: Arguments) async throws -> String {
+        let plans = HikeStore.loadPlans()
+        guard let plan = plans.first else {
+            return "The user has no hikes scheduled yet."
+        }
+
+        return "Next hike: \(plan.name) in \(plan.location) on \(plan.formattedDate). " +
+            "Height \(plan.formattedHeight), length \(plan.formattedLength), " +
+            "elevation gain \(plan.elevationGain)m, planned duration \(plan.durationHours)h."
+    }
+}
+
+/// Wraps `ReadinessCalculator` against the user's next scheduled hike — mirrors the
+/// Readiness tab's difficulty and endurance cards (the cardio recovery check needs live
+/// manual heart-rate input from the user, so it isn't exposed as a tool here).
+struct CheckReadinessTool: Tool {
+    let name = "checkReadiness"
+    let description = "Checks whether the user's training so far is sufficient for their next scheduled hike, using trail difficulty and endurance estimates."
+
+    @Generable
+    struct Arguments {}
+
+    func call(arguments: Arguments) async throws -> String {
+        guard let plan = HikeStore.loadPlans().first else {
+            return "The user has no hikes scheduled yet, so there's nothing to check readiness against."
+        }
+
+        var parts: [String] = []
+
+        if let difficulty = ReadinessCalculator.difficulty(distanceKilometers: plan.lengthKilometers, elevationGainMeters: plan.elevationGain) {
+            parts.append("Trail difficulty: \(difficulty.label) (score \(String(format: "%.0f", difficulty.rating)), \(String(format: "%.1f", difficulty.energyMiles)) energy miles).")
+        } else {
+            parts.append("Trail difficulty can't be estimated yet — the plan is missing trail length and/or elevation gain.")
+        }
+
+        if let neededHours = ReadinessCalculator.naismithHours(distanceKilometers: plan.lengthKilometers, elevationGainMeters: plan.elevationGain) {
+            parts.append("Naismith's Rule estimates about \(String(format: "%.1f", neededHours)) hours of continuous effort needed.")
+        }
+
+        return parts.joined(separator: " ")
+    }
+}
+
+/// Wraps `HikePlan.generatePackingList` against the user's next scheduled hike — mirrors
+/// `PackingStatusIntent`, but returns the full categorized list rather than just what's
+/// missing.
+struct GeneratePackingListTool: Tool {
+    let name = "generatePackingList"
+    let description = "Generates the recommended packing checklist for the user's next scheduled hike, grouped by category."
+
+    @Generable
+    struct Arguments {}
+
+    func call(arguments: Arguments) async throws -> String {
+        guard let plan = HikeStore.loadPlans().first else {
+            return "The user has no hikes scheduled yet, so there's no packing list to generate."
+        }
+
+        let items = plan.generatePackingList()
+        let byCategory = Dictionary(grouping: items, by: \.category)
+
+        return byCategory
+            .sorted { $0.key < $1.key }
+            .map { category, items in "\(category): \(items.map(\.title).joined(separator: ", "))" }
+            .joined(separator: "\n")
+    }
+}
+
+/// Wraps `HealthService` — reads whatever HealthKit data is already authorized and
+/// cached. Does not itself request authorization or perform a fresh fetch, since Tool
+/// calls should stay fast and side-effect-light; the assistant surface fetches once on
+/// appear (see HikeAssistantService).
+struct GetHealthSummaryTool: Tool {
+    let name = "getHealthSummary"
+    let description = "Gets the user's recent activity from Apple Health: workouts, steps, active energy, distance, and resting heart rate over the last 7 days."
+
+    @Generable
+    struct Arguments {}
+
+    private let healthService: HealthService
+
+    init(healthService: HealthService) {
+        self.healthService = healthService
+    }
+
+    @MainActor
+    func call(arguments: Arguments) async throws -> String {
+        guard healthService.authorizationState == .authorized else {
+            return "Health access isn't enabled, so no activity data is available."
+        }
+
+        guard let activity = healthService.recentActivity else {
+            return "No health data has been loaded yet."
+        }
+
+        var parts = ["\(activity.workoutCount) workout(s) totaling \(activity.totalMinutes) minutes in the last 7 days."]
+
+        if let summary = healthService.activitySummary {
+            if let steps = summary.stepCount { parts.append("\(Int(steps)) steps.") }
+            if let energy = summary.activeEnergyBurned { parts.append("\(Int(energy)) kcal active energy.") }
+            if let distance = summary.distanceKilometers { parts.append(String(format: "%.1f km covered.", distance)) }
+            if let restingHR = summary.restingHeartRate { parts.append("\(Int(restingHR)) bpm resting heart rate.") }
+        }
+
+        if let longestWalk = healthService.longestWalkDuration {
+            parts.append(String(format: "Longest walk in the last 90 days: %.1f hours.", longestWalk / 3600))
+        }
+
+        return parts.joined(separator: " ")
+    }
+}
+
+/// Wraps the same summit-coordinate/distance logic `HikeNavigationView` uses — mirrors
+/// the Navigation tab, but as a tool the model can call from a plain-text question
+/// like "how far is the summit from here?". Reads whatever location fix is already
+/// available rather than requesting authorization or forcing a fresh update, for the
+/// same reason `GetHealthSummaryTool` doesn't perform a fresh HealthKit fetch: tool
+/// calls should stay fast and side-effect-light.
+struct GetRouteTool: Tool {
+    let name = "getRoute"
+    let description = "Gets the summit coordinates for the user's next scheduled hike, plus straight-line distance and estimated hiking time from the user's current location, if location access is available."
+
+    @Generable
+    struct Arguments {}
+
+    private let locationService: LocationService
+
+    init(locationService: LocationService) {
+        self.locationService = locationService
+    }
+
+    @MainActor
+    func call(arguments: Arguments) async throws -> String {
+        guard let plan = HikeStore.loadPlans().first else {
+            return "The user has no hikes scheduled yet, so there's no route to check."
+        }
+
+        guard let latitude = plan.latitude, let longitude = plan.longitude else {
+            return "\(plan.name)'s summit coordinates aren't known yet, so a route can't be computed."
+        }
+
+        var parts = ["Summit of \(plan.name) is at \(String(format: "%.4f", latitude)), \(String(format: "%.4f", longitude))."]
+
+        let isAuthorized = locationService.authorizationStatus == .authorizedWhenInUse || locationService.authorizationStatus == .authorizedAlways
+        guard isAuthorized, let current = locationService.currentLocation else {
+            parts.append("The user's current location isn't available, so distance and ETA can't be computed.")
+            return parts.joined(separator: " ")
+        }
+
+        let destination = CLLocation(latitude: latitude, longitude: longitude)
+        let distanceKilometers = current.distance(from: destination) / 1000
+        let averageHikingSpeedKmh = 3.5
+        let etaHours = distanceKilometers / averageHikingSpeedKmh
+
+        parts.append(String(format: "Straight-line distance from the user's current location is %.1f km, roughly %.1f hours of hiking at an average pace.", distanceKilometers, etaHours))
+
+        return parts.joined(separator: " ")
+    }
+}
