@@ -93,3 +93,32 @@ entry — that last one is what the whole Readiness tab's accuracy depends on.
     single Siri phrase still isn't achievable through this intent as designed. A
     real fix needs a different shape — e.g. an `AppEnum` of common intents/mountains,
     or accepting the generic invocation phrasing as the actual UX.
+
+## Point 2 — executed (see Services/TrailRouteService.swift)
+
+- Added `TrailRouteService`, the app's first real outbound network call: queries the
+  Overpass API for `route=hiking` relations within 15km of a summit's coordinates,
+  concatenates member-way geometry, and computes real trail distance from it (summing
+  `CLLocation.distance(from:)` across consecutive points) instead of trusting a
+  hand-typed length field.
+- `EditHikePlanView` gained a "Fetch from OpenStreetMap" button (in the Length
+  section, gated on the plan already having summit coordinates) that calls this,
+  auto-applies the result when there's exactly one match, and offers a picker when a
+  summit has multiple named trailheads (e.g. Rinjani's Sembalun vs. Senaru routes).
+  Falls back to a plain inline message when OSM has no mapped route nearby — manual
+  entry still works.
+- `HikePlan` gained `routeCoordinates: [RouteCoordinate]` (decoded with the same
+  backward-compatible `decodeIfPresent ?? []` pattern as its other optional fields),
+  and `HikeNavigationView` now draws an actual `MapPolyline` from it when present,
+  instead of just two disconnected markers.
+- **Deliberately out of scope this pass:** elevation gain is still a manual field.
+  Overpass returns trail geometry but not elevation — getting real elevation gain
+  needs a second DEM/elevation API sampled at every route node, which is a separate
+  network dependency and failure surface. `ReadinessCalculator`/`CheckReadinessTool`
+  still take elevation gain as given, and the manual field's accuracy still bounds
+  Readiness accuracy on that axis (distance is now real; elevation gain isn't yet).
+- Route-relation stitching is a known simplification: member ways are concatenated in
+  the order Overpass returns them, without re-stitching shared endpoints or fixing
+  direction mismatches. Good enough for a first real-data pass on typically simple,
+  single-direction OSM hiking routes; a mis-ordered or multi-branch relation could
+  still produce a distance that's off.

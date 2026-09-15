@@ -21,6 +21,10 @@ struct HikePlan: Identifiable, Codable {
     /// at every launch. Nil for plans created before this existed, or when unknown.
     var latitude: Double?
     var longitude: Double?
+    /// Real trail geometry fetched from OpenStreetMap via `TrailRouteService`, used to draw
+    /// an actual path in `HikeNavigationView` instead of just start/end markers. Empty when
+    /// no route has been fetched yet (the default for plans before this existed).
+    var routeCoordinates: [RouteCoordinate]
 
     init(
         id: UUID,
@@ -36,7 +40,8 @@ struct HikePlan: Identifiable, Codable {
         heightMeters: Int = 0,
         lengthKilometers: Double = 0,
         latitude: Double? = nil,
-        longitude: Double? = nil
+        longitude: Double? = nil,
+        routeCoordinates: [RouteCoordinate] = []
     ) {
         self.id = id
         self.name = name
@@ -52,11 +57,12 @@ struct HikePlan: Identifiable, Codable {
         self.lengthKilometers = lengthKilometers
         self.latitude = latitude
         self.longitude = longitude
+        self.routeCoordinates = routeCoordinates
     }
 
-    // Custom decoding so hikes saved before heightMeters/lengthKilometers/latitude/longitude
-    // existed still load instead of silently vanishing (HikeStore.loadPlans treats any
-    // decode failure as "no plans").
+    // Custom decoding so hikes saved before heightMeters/lengthKilometers/latitude/longitude/
+    // routeCoordinates existed still load instead of silently vanishing (HikeStore.loadPlans
+    // treats any decode failure as "no plans").
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(UUID.self, forKey: .id)
@@ -73,6 +79,7 @@ struct HikePlan: Identifiable, Codable {
         lengthKilometers = try container.decodeIfPresent(Double.self, forKey: .lengthKilometers) ?? 0
         latitude = try container.decodeIfPresent(Double.self, forKey: .latitude)
         longitude = try container.decodeIfPresent(Double.self, forKey: .longitude)
+        routeCoordinates = try container.decodeIfPresent([RouteCoordinate].self, forKey: .routeCoordinates) ?? []
     }
 
     var formattedDate: String {

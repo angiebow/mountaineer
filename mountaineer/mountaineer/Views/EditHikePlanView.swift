@@ -1,4 +1,5 @@
 import SwiftUI
+import CoreLocation
 
 struct EditHikePlanView: View {
     @Environment(\.dismiss) private var dismiss
@@ -9,6 +10,11 @@ struct EditHikePlanView: View {
     @State private var elevationGainText: String
     @State private var latitudeText: String
     @State private var longitudeText: String
+    @State private var fetchedRouteCoordinates: [RouteCoordinate]
+
+    @State private var isFetchingRoute = false
+    @State private var routeFetchMessage: String?
+    @State private var routeCandidates: [TrailRoute] = []
 
     let onSave: (HikePlan) -> Void
 
@@ -19,6 +25,7 @@ struct EditHikePlanView: View {
         _elevationGainText = State(initialValue: plan.elevationGain > 0 ? "\(plan.elevationGain)" : "")
         _latitudeText = State(initialValue: plan.latitude.map { String($0) } ?? "")
         _longitudeText = State(initialValue: plan.longitude.map { String($0) } ?? "")
+        _fetchedRouteCoordinates = State(initialValue: plan.routeCoordinates)
         self.onSave = onSave
     }
 
@@ -35,6 +42,23 @@ struct EditHikePlanView: View {
                 Section("Length") {
                     TextField("Trail distance in km", text: $lengthText)
                         .keyboardType(.decimalPad)
+                    fetchRouteButton
+                    if isFetchingRoute {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                            Text("Looking up trail routes on OpenStreetMap…")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    } else if summitCoordinate == nil {
+                        Text("Set summit coordinates first.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else if let routeFetchMessage {
+                        Text(routeFetchMessage)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 Section("Elevation Gain") {
                     TextField("Meters gained on this route", text: $elevationGainText)
@@ -65,7 +89,70 @@ struct EditHikePlanView: View {
                         .disabled(plan.name.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
+            .confirmationDialog(
+                "Choose a Trail Route",
+                isPresented: routeCandidatesBinding,
+                titleVisibility: .visible
+            ) {
+                ForEach(routeCandidates) { route in
+                    Button("\(route.name) (\(String(format: "%.1f", route.distanceKilometers)) km)") {
+                        apply(route)
+                    }
+                }
+                Button("Cancel", role: .cancel) { routeCandidates = [] }
+            }
         }
+    }
+
+    private var routeCandidatesBinding: Binding<Bool> {
+        Binding(get: { !routeCandidates.isEmpty }, set: { if !$0 { routeCandidates = [] } })
+    }
+
+    private var summitCoordinate: CLLocationCoordinate2D? {
+        guard let latitude = plan.latitude, let longitude = plan.longitude else { return nil }
+        return CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+    }
+
+    private var fetchRouteButton: some View {
+        Button {
+            fetchRoute()
+        } label: {
+            Label("Fetch from OpenStreetMap", systemImage: "map")
+        }
+        .disabled(summitCoordinate == nil || isFetchingRoute)
+        .font(.subheadline)
+    }
+
+    private func fetchRoute() {
+        guard let summitCoordinate else {
+            routeFetchMessage = "Set summit coordinates first."
+            return
+        }
+
+        isFetchingRoute = true
+        routeFetchMessage = nil
+
+        Task {
+            do {
+                let routes = try await TrailRouteService.fetchRoutes(near: summitCoordinate)
+                isFetchingRoute = false
+                if routes.count == 1, let onlyRoute = routes.first {
+                    apply(onlyRoute)
+                } else {
+                    routeCandidates = routes
+                }
+            } catch {
+                isFetchingRoute = false
+                routeFetchMessage = "No OpenStreetMap hiking route found near this summit — enter length manually."
+            }
+        }
+    }
+
+    private func apply(_ route: TrailRoute) {
+        lengthText = String(format: "%.1f", route.distanceKilometers)
+        fetchedRouteCoordinates = route.coordinates
+        routeFetchMessage = "Using \(route.name) from OpenStreetMap (\(String(format: "%.1f", route.distanceKilometers)) km)."
+        routeCandidates = []
     }
 
     private func save() {
@@ -75,6 +162,7 @@ struct EditHikePlanView: View {
         updated.elevationGain = Int(elevationGainText) ?? 0
         updated.latitude = Double(latitudeText)
         updated.longitude = Double(longitudeText)
+        updated.routeCoordinates = fetchedRouteCoordinates
         onSave(updated)
         dismiss()
     }

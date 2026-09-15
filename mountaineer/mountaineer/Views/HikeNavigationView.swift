@@ -116,6 +116,11 @@ struct HikeNavigationView: View {
         Map(position: $cameraPosition) {
             UserAnnotation()
 
+            if !selectedPlan.routeCoordinates.isEmpty {
+                MapPolyline(coordinates: selectedPlan.routeCoordinates.map(\.coordinate))
+                    .stroke(Theme.accent, lineWidth: 3)
+            }
+
             if let destinationCoordinate {
                 Marker(selectedPlan.name, systemImage: "mountain.2.fill", coordinate: destinationCoordinate)
                     .tint(Theme.accent)
