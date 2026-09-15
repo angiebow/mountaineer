@@ -122,3 +122,21 @@ entry — that last one is what the whole Readiness tab's accuracy depends on.
   direction mismatches. Good enough for a first real-data pass on typically simple,
   single-direction OSM hiking routes; a mis-ordered or multi-branch relation could
   still produce a distance that's off.
+
+## Point 3 — executed (see Services/HikeAssistantTools.swift: FindProductTool)
+
+- Added `FindProductTool`, registered alongside the other six tools in
+  `HikeAssistantService.tools(...)`. Closes the "not exposed as a callable tool" half
+  of §1's `findProduct` gap: the assistant can now answer "where can I buy hiking
+  boots?" for any gear the user names, not just items already on a generated packing
+  list.
+- Deliberately still not backed by a real product API (the other half of that gap) —
+  a real product-search API (Amazon Product Advertising API, Google Shopping, etc.)
+  needs registered developer credentials the app doesn't have; scope decision made
+  explicitly rather than silently punted. The tool wraps the same
+  `ShoppingSource.buildURL` search-link logic `EcommerceNavigationView` already used
+  for packing-list items — no product/price data, just search links (Amazon, REI,
+  Backcountry).
+- Refactored the three-retailer default list out of a private `HikePlan` extension
+  property into `ShoppingSource.general`, so `generatePackingList` and
+  `FindProductTool` share one definition instead of two copies drifting apart.

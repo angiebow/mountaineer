@@ -54,7 +54,8 @@ final class HikeAssistantService: ObservableObject {
             CheckReadinessTool(),
             GeneratePackingListTool(),
             GetHealthSummaryTool(healthService: healthService),
-            GetRouteTool(locationService: locationService)
+            GetRouteTool(locationService: locationService),
+            FindProductTool()
         ]
     }
 

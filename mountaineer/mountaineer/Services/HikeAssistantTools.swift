@@ -253,3 +253,32 @@ struct GetRouteTool: Tool {
         return parts.joined(separator: " ")
     }
 }
+
+/// Wraps `ShoppingSource.general`/`buildURL` — the same search-link logic
+/// `EcommerceNavigationView` uses for packing-list items — as a tool so the model can
+/// answer "where can I buy X?" for any gear the user names, not just items already on
+/// a generated packing list. Builds search-URL links rather than calling a real product
+/// API: no product/price data, but no API credentials to manage either.
+struct FindProductTool: Tool {
+    let name = "findProduct"
+    let description = "Finds shopping links to buy or research a piece of hiking gear."
+
+    @Generable
+    struct Arguments {
+        @Guide(description: "The gear item to search for, e.g. \"hiking boots\" or \"trekking poles\"")
+        var query: String
+    }
+
+    func call(arguments: Arguments) async throws -> String {
+        let links = ShoppingSource.general.compactMap { source -> String? in
+            guard let url = source.buildURL(forItem: arguments.query) else { return nil }
+            return "\(source.name): \(url.absoluteString)"
+        }
+
+        guard !links.isEmpty else {
+            return "Couldn't build shopping links for \"\(arguments.query)\"."
+        }
+
+        return "Shopping links for \"\(arguments.query)\":\n" + links.joined(separator: "\n")
+    }
+}

@@ -30,6 +30,16 @@ struct ShoppingSource: Codable {
         components?.queryItems = [URLQueryItem(name: "q", value: item)]
         return components?.url
     }
+
+    /// The general-purpose retailers every packing item falls back to when nothing more
+    /// specific applies. Shared so `HikePlan.generatePackingList` and `FindProductTool`
+    /// (which builds the same kind of search links for an arbitrary spoken/typed item
+    /// name, not just ones already in a generated packing list) stay in sync.
+    static let general: [ShoppingSource] = [
+        ShoppingSource(name: "Amazon", urlPath: "https://www.amazon.com/s", category: "General"),
+        ShoppingSource(name: "REI", urlPath: "https://www.rei.com/s", category: "Outdoor"),
+        ShoppingSource(name: "Backcountry", urlPath: "https://www.backcountry.com/s", category: "Outdoor")
+    ]
 }
 
 extension HikePlan {
@@ -126,11 +136,7 @@ extension HikePlan {
     }
 
     private var defaultSources: [ShoppingSource] {
-        [
-            ShoppingSource(name: "Amazon", urlPath: "https://www.amazon.com/s", category: "General"),
-            ShoppingSource(name: "REI", urlPath: "https://www.rei.com/s", category: "Outdoor"),
-            ShoppingSource(name: "Backcountry", urlPath: "https://www.backcountry.com/s", category: "Outdoor")
-        ]
+        ShoppingSource.general
     }
 }
 
