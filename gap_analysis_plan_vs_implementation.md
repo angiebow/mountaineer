@@ -140,3 +140,19 @@ entry — that last one is what the whole Readiness tab's accuracy depends on.
 - Refactored the three-retailer default list out of a private `HikePlan` extension
   property into `ShoppingSource.general`, so `generatePackingList` and
   `FindProductTool` share one definition instead of two copies drifting apart.
+
+## Point 4 — executed (see Services/HikeAssistantTools.swift: CheckReadinessTool)
+
+- Closed §4's `checkReadiness` gap: it now reports cardio recovery alongside
+  difficulty and endurance, matching all 3 signals the Readiness tab shows — not just
+  2 of 3.
+- `TrainingView`'s step-test inputs (`activeHeartRateText`/`recoveryHeartRateText`)
+  are ephemeral `@State`, never persisted anywhere, which is exactly why the tool
+  skipped this before. Rather than add a fourth data store to persist a stale-prone
+  reading, `CheckReadinessTool.Arguments` gained two optional `Double` fields
+  (`activeHeartRate`, `oneMinuteRestHeartRate`) — the model asks the user for a live
+  step-test reading in conversation and passes it straight through, same spirit as
+  the test itself (a reading taken when asked, not a stored fact). Confirmed
+  `@Generable` structs support `Optional<Double>` fields via a real build.
+- Updated `HikeAssistantService.instructions` so the model knows to prompt for both
+  numbers when a user asks about readiness without having given them.

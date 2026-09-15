@@ -107,14 +107,23 @@ struct GetHikingProgressTool: Tool {
 }
 
 /// Wraps `ReadinessCalculator` against the user's next scheduled hike — mirrors the
-/// Readiness tab's difficulty and endurance cards (the cardio recovery check needs live
-/// manual heart-rate input from the user, so it isn't exposed as a tool here).
+/// Readiness tab's difficulty, endurance, and cardio-recovery cards. The cardio check
+/// needs a live manual heart-rate-test reading — `TrainingView`'s own
+/// `activeHeartRateText`/`recoveryHeartRateText` are ephemeral `@State`, never
+/// persisted — so rather than a fourth data store, the model asks the user for those
+/// two numbers in conversation (same spirit as the step test itself: a live reading
+/// taken when asked, not a stored fact) and passes them through as optional arguments.
 struct CheckReadinessTool: Tool {
     let name = "checkReadiness"
-    let description = "Checks whether the user's training so far is sufficient for their next scheduled hike, using trail difficulty and endurance estimates."
+    let description = "Checks whether the user's training so far is sufficient for their next scheduled hike, using trail difficulty, endurance, and (if the user provides a recent cardio step-test reading) heart-rate recovery."
 
     @Generable
-    struct Arguments {}
+    struct Arguments {
+        @Guide(description: "Heart rate in bpm measured immediately after a 15-minute step test, if the user has just done one or reports a recent result. Omit if not provided.")
+        var activeHeartRate: Double?
+        @Guide(description: "Heart rate in bpm measured exactly 1 minute after stopping the step test. Omit if not provided.")
+        var oneMinuteRestHeartRate: Double?
+    }
 
     func call(arguments: Arguments) async throws -> String {
         guard let plan = HikeStore.loadPlans().first else {
@@ -131,6 +140,13 @@ struct CheckReadinessTool: Tool {
 
         if let neededHours = ReadinessCalculator.naismithHours(distanceKilometers: plan.lengthKilometers, elevationGainMeters: plan.elevationGain) {
             parts.append("Naismith's Rule estimates about \(String(format: "%.1f", neededHours)) hours of continuous effort needed.")
+        }
+
+        if let activeHeartRate = arguments.activeHeartRate, let oneMinuteRestHeartRate = arguments.oneMinuteRestHeartRate {
+            let result = ReadinessCalculator.heartRateRecovery(activeHeartRate: activeHeartRate, oneMinuteRestHeartRate: oneMinuteRestHeartRate)
+            parts.append("Cardio recovery: \(String(format: "%.0f", result.hrr)) bpm recovered in 1 minute — \(result.verdict.rawValue).")
+        } else {
+            parts.append("For a cardio recovery check, ask the user to do a 15-minute step test and report their active and 1-minute-recovery heart rate.")
         }
 
         return parts.joined(separator: " ")

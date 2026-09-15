@@ -72,6 +72,11 @@ final class HikeAssistantService: ObservableObject {
         user they still need to open Mountaineer and tap Confirm on the Hikes tab \
         before it's actually saved.
 
+        When checking readiness, checkReadiness only includes a cardio recovery \
+        verdict if the user gives you both a step-test active heart rate and a \
+        1-minute-recovery heart rate — if they haven't, mention they can do a quick \
+        15-minute step test and report both numbers for the full picture.
+
         Keep responses short and conversational. Use the tools rather than guessing \
         at information you don't have.
         """
