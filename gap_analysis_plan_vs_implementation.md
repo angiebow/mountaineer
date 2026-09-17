@@ -190,3 +190,21 @@ entry — that last one is what the whole Readiness tab's accuracy depends on.
   elevation gain is simply left for manual entry.
 - No `HikePlan`/`ReadinessCalculator`/`CheckReadinessTool` changes needed — they
   already just consume whatever `elevationGain: Int` is stored, real or manual.
+
+## Point 7 — executed (see Views/AddHikePlanView.swift)
+
+- Not part of the original 6-point analysis, but turned up along the way: `HikesView`'s
+  "Add a New Hike" button was its own unconnected stub — the assistant's `scheduleHike`
+  flow was the *only* way to create a plan.
+- New `AddHikePlanView`: mountain search (reusing `MountainDatabase.fuzzyMatches`, same
+  matching `FindMountainTool` uses) + date picker, with a fallback to add a typed name
+  verbatim when nothing in the ~13.8k-entry database matches (mirrors
+  `MountainEntityQuery`'s same fallback for the Siri path).
+- Calls `HikeStore.savePlan` directly, with no `PendingHikeStore` staging gate — that
+  gate exists specifically to stop the *model* from saving silently; a user tapping
+  through their own native form is already the confirmation.
+- Produces a plan in the same "bare" shape `HikesView.confirmPendingHike` already
+  creates (name/location/coordinates set; difficulty, length, and elevation gain left
+  at defaults) — the user fills those in afterward via the same "Edit Hike Details" →
+  "Fetch from OpenStreetMap" flow every other plan already uses, so this needed no new
+  plumbing beyond the creation form itself.

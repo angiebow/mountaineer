@@ -7,6 +7,7 @@ struct HikesView: View {
     @State private var plans: [HikePlan] = []
     @State private var editingPlan: HikePlan?
     @State private var pendingHike: PendingHike?
+    @State private var isAddingHike = false
 
     @StateObject private var healthService: HealthService
     @StateObject private var locationService: LocationService
@@ -130,6 +131,12 @@ struct HikesView: View {
             .sheet(item: $editingPlan) { plan in
                 EditHikePlanView(plan: plan) { updated in
                     HikeStore.savePlan(updated)
+                    plans = HikeStore.loadPlans()
+                }
+            }
+            .sheet(isPresented: $isAddingHike) {
+                AddHikePlanView { newPlan in
+                    HikeStore.savePlan(newPlan)
                     plans = HikeStore.loadPlans()
                 }
             }
@@ -342,7 +349,7 @@ struct HikesView: View {
 
     private var addHikeButton: some View {
         Button {
-            // Hike creation flow will be connected next.
+            isAddingHike = true
         } label: {
             Label("Add a New Hike", systemImage: "plus.circle.fill")
                 .frame(maxWidth: .infinity)
