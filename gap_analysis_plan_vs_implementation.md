@@ -173,3 +173,20 @@ entry — that last one is what the whole Readiness tab's accuracy depends on.
 - Confirmed via a real build that `MKMapSnapshotter`'s async `start()` API and
   `UIGraphicsImageRenderer`-based marker/polyline compositing both compile and the
   app launches cleanly with the new services wired in.
+
+## Point 6 — executed (see Services/ElevationService.swift)
+
+- Closes the last open item from the original analysis: elevation gain is no longer
+  purely manual. New `ElevationService` samples elevation along the route coordinates
+  `TrailRouteService` already fetches, via Open-Topo-Data's free public SRTM endpoint
+  (no API key) — one request, downsampled to ≤100 points to stay within that free
+  instance's per-request cap and avoid multiple rate-limited round trips.
+- Gain is computed as a net figure (only counting a step once its rise clears a
+  3-meter noise floor), since SRTM's ~90m resolution has real vertical noise that
+  would otherwise overstate gain on flat/gently-sloped ground.
+- Wired into `EditHikePlanView`'s existing "Fetch from OpenStreetMap" flow rather
+  than a separate button — one tap now fills real distance AND real elevation gain
+  together. Elevation fetch failure degrades gracefully: distance/route still apply,
+  elevation gain is simply left for manual entry.
+- No `HikePlan`/`ReadinessCalculator`/`CheckReadinessTool` changes needed — they
+  already just consume whatever `elevationGain: Int` is stored, real or manual.

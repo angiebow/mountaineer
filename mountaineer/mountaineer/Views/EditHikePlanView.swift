@@ -15,6 +15,7 @@ struct EditHikePlanView: View {
     @State private var isFetchingRoute = false
     @State private var routeFetchMessage: String?
     @State private var routeCandidates: [TrailRoute] = []
+    @State private var isFetchingElevation = false
 
     let onSave: (HikePlan) -> Void
 
@@ -63,6 +64,14 @@ struct EditHikePlanView: View {
                 Section("Elevation Gain") {
                     TextField("Meters gained on this route", text: $elevationGainText)
                         .keyboardType(.numberPad)
+                    if isFetchingElevation {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                            Text("Estimating elevation gain from OpenStreetMap route…")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                 }
                 Section("Location") {
                     TextField("Location", text: $plan.location)
@@ -153,6 +162,19 @@ struct EditHikePlanView: View {
         fetchedRouteCoordinates = route.coordinates
         routeFetchMessage = "Using \(route.name) from OpenStreetMap (\(String(format: "%.1f", route.distanceKilometers)) km)."
         routeCandidates = []
+
+        isFetchingElevation = true
+        Task {
+            do {
+                let gain = try await ElevationService.fetchElevationGain(along: route.coordinates)
+                elevationGainText = "\(gain)"
+                routeFetchMessage = "Using \(route.name) from OpenStreetMap (\(String(format: "%.1f", route.distanceKilometers)) km, ~\(gain) m gain)."
+            } catch {
+                // Distance and route already applied fine — elevation gain just
+                // stays whatever it was (manual entry still works).
+            }
+            isFetchingElevation = false
+        }
     }
 
     private func save() {
