@@ -1,6 +1,7 @@
 import SwiftUI
 import MapKit
 import CoreLocation
+import UIKit
 
 struct HikeNavigationView: View {
     let plan: HikePlan
@@ -8,8 +9,14 @@ struct HikeNavigationView: View {
     @StateObject private var locationService = LocationService()
     @State private var cameraPosition: MapCameraPosition = .automatic
     @State private var destinationCoordinate: CLLocationCoordinate2D?
+    @State private var currentRegion: MKCoordinateRegion?
     @State private var plans: [HikePlan] = []
     @State private var selectedPlanID: UUID?
+
+    @State private var snapshots: [HikeSnapshot] = []
+    @State private var isCapturingSnapshot = false
+    @State private var snapshotErrorMessage: String?
+    @State private var fullScreenSnapshot: HikeSnapshot?
 
     private var selectedPlan: HikePlan {
         plans.first { $0.id == selectedPlanID } ?? plans.first ?? plan
@@ -67,8 +74,27 @@ struct HikeNavigationView: View {
 
                     snapshotButton
                         .padding(.horizontal, 20)
-                        .padding(.bottom, 20)
+
+                    if isCapturingSnapshot {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                            Text("Capturing snapshot…")
+                                .font(.caption)
+                                .foregroundStyle(Theme.textSecondary)
+                        }
+                        .padding(.horizontal, 20)
+                    } else if let snapshotErrorMessage {
+                        Text(snapshotErrorMessage)
+                            .font(.caption)
+                            .foregroundStyle(Theme.textSecondary)
+                            .padding(.horizontal, 20)
+                    }
+
+                    if !snapshots.isEmpty {
+                        snapshotGallery
+                    }
                 }
+                .padding(.bottom, 20)
             }
             .screenBackground()
             .navigationTitle("Navigation")
@@ -79,10 +105,18 @@ struct HikeNavigationView: View {
                     selectedPlanID = plans.first?.id ?? plan.id
                 }
                 await geocodeDestinationIfNeeded()
+                snapshots = HikeSnapshotStore.snapshots(for: selectedPlan.id)
             }
             .onChange(of: selectedPlanID) { _, _ in
                 destinationCoordinate = nil
-                Task { await geocodeDestinationIfNeeded() }
+                currentRegion = nil
+                Task {
+                    await geocodeDestinationIfNeeded()
+                    snapshots = HikeSnapshotStore.snapshots(for: selectedPlan.id)
+                }
+            }
+            .fullScreenCover(item: $fullScreenSnapshot) { snapshot in
+                SnapshotViewer(snapshot: snapshot) { fullScreenSnapshot = nil }
             }
         }
     }
@@ -165,7 +199,7 @@ struct HikeNavigationView: View {
 
     private var snapshotButton: some View {
         Button {
-            // Offline snapshot support will be added with MapKit integration.
+            captureSnapshot()
         } label: {
             Label("Add Snapshot", systemImage: "camera.fill")
                 .frame(maxWidth: .infinity)
@@ -173,6 +207,43 @@ struct HikeNavigationView: View {
         }
         .buttonStyle(.bordered)
         .tint(Theme.accent)
+        .disabled(currentRegion == nil || isCapturingSnapshot)
+    }
+
+    private var snapshotGallery: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Saved Snapshots")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 20)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(snapshots) { snapshot in
+                        snapshotThumbnail(snapshot)
+                    }
+                }
+                .padding(.horizontal, 20)
+            }
+        }
+    }
+
+    private func snapshotThumbnail(_ snapshot: HikeSnapshot) -> some View {
+        Group {
+            if let uiImage = UIImage(contentsOfFile: snapshot.fileURL.path) {
+                Image(uiImage: uiImage)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                Rectangle().fill(Theme.cardBackgroundElevated)
+            }
+        }
+        .frame(width: 90, height: 90)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.cornerRadiusSmall, style: .continuous))
+        .onTapGesture { fullScreenSnapshot = snapshot }
+        .contextMenu {
+            Button("Delete", role: .destructive) { deleteSnapshot(snapshot) }
+        }
     }
 
     private var distanceKilometers: Double? {
@@ -203,10 +274,10 @@ struct HikeNavigationView: View {
         // plans (or hand-entered ones) that don't have coordinates yet.
         if let latitude = selectedPlan.latitude, let longitude = selectedPlan.longitude {
             let coordinate = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+            let region = MKCoordinateRegion(center: coordinate, span: MKCoordinateSpan(latitudeDelta: 0.3, longitudeDelta: 0.3))
             destinationCoordinate = coordinate
-            cameraPosition = .region(
-                MKCoordinateRegion(center: coordinate, span: MKCoordinateSpan(latitudeDelta: 0.3, longitudeDelta: 0.3))
-            )
+            currentRegion = region
+            cameraPosition = .region(region)
             return
         }
 
@@ -215,12 +286,74 @@ struct HikeNavigationView: View {
             let placemarks = try await geocoder.geocodeAddressString(selectedPlan.location)
             guard let coordinate = placemarks.first?.location?.coordinate else { return }
 
+            let region = MKCoordinateRegion(center: coordinate, span: MKCoordinateSpan(latitudeDelta: 0.3, longitudeDelta: 0.3))
             destinationCoordinate = coordinate
-            cameraPosition = .region(
-                MKCoordinateRegion(center: coordinate, span: MKCoordinateSpan(latitudeDelta: 0.3, longitudeDelta: 0.3))
-            )
+            currentRegion = region
+            cameraPosition = .region(region)
         } catch {
             print("[HikeNavigationView] geocoding error for '\(selectedPlan.location)': \(error.localizedDescription)")
+        }
+    }
+
+    private func captureSnapshot() {
+        guard let currentRegion else {
+            snapshotErrorMessage = "The map isn't ready yet — try again once it's loaded."
+            return
+        }
+
+        isCapturingSnapshot = true
+        snapshotErrorMessage = nil
+
+        let plan = selectedPlan
+        Task {
+            do {
+                let image = try await MapSnapshotService.renderSnapshot(
+                    region: currentRegion,
+                    destinationCoordinate: destinationCoordinate,
+                    routeCoordinates: plan.routeCoordinates,
+                    routeColor: UIColor(Theme.accent)
+                )
+                isCapturingSnapshot = false
+                if let saved = HikeSnapshotStore.save(image, for: plan.id) {
+                    snapshots.insert(saved, at: 0)
+                } else {
+                    snapshotErrorMessage = "Couldn't save the snapshot."
+                }
+            } catch {
+                isCapturingSnapshot = false
+                snapshotErrorMessage = "Couldn't capture a snapshot — check your connection and try again."
+            }
+        }
+    }
+
+    private func deleteSnapshot(_ snapshot: HikeSnapshot) {
+        HikeSnapshotStore.delete(snapshot)
+        snapshots.removeAll { $0.id == snapshot.id }
+    }
+}
+
+private struct SnapshotViewer: View {
+    let snapshot: HikeSnapshot
+    let onClose: () -> Void
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            Color.black.ignoresSafeArea()
+
+            if let uiImage = UIImage(contentsOfFile: snapshot.fileURL.path) {
+                Image(uiImage: uiImage)
+                    .resizable()
+                    .scaledToFit()
+            }
+
+            Button {
+                onClose()
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.title)
+                    .foregroundStyle(.white)
+                    .padding()
+            }
         }
     }
 }

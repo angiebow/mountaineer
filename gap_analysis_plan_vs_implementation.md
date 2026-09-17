@@ -156,3 +156,20 @@ entry — that last one is what the whole Readiness tab's accuracy depends on.
   `@Generable` structs support `Optional<Double>` fields via a real build.
 - Updated `HikeAssistantService.instructions` so the model knows to prompt for both
   numbers when a user asks about readiness without having given them.
+
+## Point 5 — executed (see Views/HikeNavigationView.swift: snapshotButton)
+
+- Closed §3's "Add Snapshot" stub — it was a placeholder comment left over from
+  before the map itself existed. Now captures an offline picture of the map (summit
+  marker and trail route drawn on top, matching what's on screen) so it's viewable
+  with no signal at all, which is the actual point of the feature for hikers deep in
+  the mountains this app targets.
+- New `MapSnapshotService` (`MKMapSnapshotter` + `UIGraphicsImageRenderer` compositing)
+  and `HikeSnapshotStore` (file-based, mirrors `HikeStore`/`PendingHikeStore`'s
+  pattern — Application Support storage, no App Group needed).
+- Each tap adds to a small per-hike gallery (not a single replaceable snapshot),
+  viewable full-screen, deletable via context menu. Snapshots are plain local PNG
+  files — by design, never synced anywhere off-device.
+- Confirmed via a real build that `MKMapSnapshotter`'s async `start()` API and
+  `UIGraphicsImageRenderer`-based marker/polyline compositing both compile and the
+  app launches cleanly with the new services wired in.
