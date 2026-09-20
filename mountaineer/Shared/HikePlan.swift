@@ -124,6 +124,15 @@ struct HikePlan: Identifiable, Codable {
     static let samples: [HikePlan] = [sample]
 }
 
+/// `CLLocationCoordinate2D` isn't `Codable` — this is the storable form kept on `HikePlan`
+/// so a fetched route survives app relaunches without re-querying Overpass. The
+/// CoreLocation accessor lives in the app target (`TrailRouteService.swift`) so this file,
+/// which the widget also compiles, doesn't need CoreLocation.
+struct RouteCoordinate: Codable, Hashable {
+    let latitude: Double
+    let longitude: Double
+}
+
 struct ChecklistItem: Identifiable, Codable {
     let id: UUID
     var title: String

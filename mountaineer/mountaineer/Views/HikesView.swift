@@ -274,7 +274,7 @@ struct HikesView: View {
     }
 
     private var daysUntilText: String {
-        let days = Calendar.current.dateComponents([.day], from: Date(), to: primaryPlan.date).day ?? 0
+        let days = HikeStore.daysUntil(primaryPlan.date)
         return days > 0 ? "\(days)" : "Today"
     }
 

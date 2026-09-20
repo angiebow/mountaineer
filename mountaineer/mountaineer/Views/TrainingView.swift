@@ -122,7 +122,7 @@ struct TrainingView: View {
     }
 
     private var daysUntilText: String {
-        let days = Calendar.current.dateComponents([.day], from: Date(), to: selectedPlan.date).day ?? 0
+        let days = HikeStore.daysUntil(selectedPlan.date)
         return days > 0 ? "\(days)" : "Today"
     }
 

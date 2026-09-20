@@ -80,6 +80,11 @@
 			path = mountaineerTests;
 			sourceTree = "<group>";
 		};
+		FD725B0B304E9E4D002D33E0 /* Shared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Shared;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -114,6 +119,7 @@
 			children = (
 				FD1894033046B47A00CAB64A /* mountaineer */,
 				FD725AA6304E9E4D002D33E0 /* MountaineerWidget */,
+				FD725B0B304E9E4D002D33E0 /* Shared */,
 				FD725B02304E9E4D002D33E0 /* mountaineerTests */,
 				FD725AA1304E9E4D002D33E0 /* Frameworks */,
 				FD1894023046B47A00CAB64A /* Products */,
@@ -158,6 +164,7 @@
 			);
 			fileSystemSynchronizedGroups = (
 				FD1894033046B47A00CAB64A /* mountaineer */,
+				FD725B0B304E9E4D002D33E0 /* Shared */,
 			);
 			name = mountaineer;
 			packageProductDependencies = (
@@ -180,6 +187,7 @@
 			);
 			fileSystemSynchronizedGroups = (
 				FD725AA6304E9E4D002D33E0 /* MountaineerWidget */,
+				FD725B0B304E9E4D002D33E0 /* Shared */,
 			);
 			name = MountaineerWidgetExtension;
 			packageProductDependencies = (
@@ -512,6 +520,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME = WidgetBackground;
+				CODE_SIGN_ENTITLEMENTS = MountaineerWidget/MountaineerWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = S4Z9KPA382;
@@ -542,6 +551,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME = WidgetBackground;
+				CODE_SIGN_ENTITLEMENTS = MountaineerWidget/MountaineerWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = S4Z9KPA382;

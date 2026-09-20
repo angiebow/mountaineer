@@ -14,12 +14,7 @@ struct TrailRoute: Identifiable {
     let coordinates: [RouteCoordinate]
 }
 
-/// `CLLocationCoordinate2D` isn't `Codable` — this is the storable form kept on `HikePlan`
-/// so a fetched route survives app relaunches without re-querying Overpass.
-struct RouteCoordinate: Codable, Hashable {
-    let latitude: Double
-    let longitude: Double
-
+extension RouteCoordinate {
     var coordinate: CLLocationCoordinate2D {
         CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
     }

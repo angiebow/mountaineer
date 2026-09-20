@@ -319,3 +319,37 @@ flow on a device.
 - **Not covered:** the Overpass/Open-Topo-Data/WeatherKit network layers and response
   decoding, every SwiftUI view, and the Foundation Models tools. Those still rely on live
   checks and on-device testing.
+
+## Point 11 — real home-screen widget (next hike)
+
+- Not on the original list: `MountaineerWidget` was still Xcode's unmodified template ("My
+  Widget", "This is an example widget", showing the time and a 😀), embedded in the app, and
+  unable to read hike data at all — `HikeStore` wrote to the app's own Application Support, which
+  a widget extension can't see.
+- Now a "Next Hike" widget (small and medium): mountain name, days to go, date, and (medium)
+  location, trail length, elevation gain and height, each shown only when known; an empty state
+  when no hike is upcoming. Its timeline emits an entry now and one per midnight for 7 days, each
+  picking its own upcoming hike, so it stays right without the app running.
+- Storage moved into the App Group container (`group.com.angiebow.tldw.mountaineer`).
+  `HikeStore` copies (never moves) an existing `hikePlans.json` across the first time the group
+  is available, never overwrites a group file, and falls back to the old location if the group
+  or the copy is unavailable, so existing hikes are never lost. Checked on the simulator: a
+  seeded legacy file was copied byte-for-byte, the legacy copy stayed, and the app still listed
+  the plan. Saving a plan now reloads the widget's timelines.
+- Shared code lives in a new `Shared/` folder that is a member of both the app and widget
+  targets (`HikePlan`, `HikeStore`, `Theme`; `RouteCoordinate` moved next to `HikePlan`, its
+  CoreLocation accessor stayed in the app). Widget gained `MountaineerWidget.entitlements`.
+- Found and fixed along the way: `HikesView` and `TrainingView` counted elapsed 24-hour periods
+  from now, so a hike dated tomorrow but earlier in the day than the current time showed "Today"
+  (seeded 9-day hike showed 8). Both now use `HikeStore.daysUntil` (calendar days), matching the
+  widget and `WeatherService`.
+- 10 new tests (migration and fallbacks, upcoming-hike selection, day counting); temporarily
+  breaking the copy, the no-overwrite guard and the today-counts rule makes three of them fail.
+- **Needs you, not done:** add the App Groups capability to the **MountaineerWidgetExtension**
+  target in Xcode (Signing & Capabilities) so its App ID is registered and profiled; until then a
+  device build of the widget fails signing (the simulator is fine). **Not verified:** I can't add
+  a widget to a home screen or see it render from the CLI, so its layout, and that it updates
+  after adding a hike, are unchecked.
+- **Still open, existing:** the app's "primary hike" is `plans.first` (earliest plan) in the
+  Hikes, Inventory, Readiness and Navigation tabs and in the assistant tools, so once a hike's
+  date passes the app keeps showing it while the widget moves on to the next upcoming one.
