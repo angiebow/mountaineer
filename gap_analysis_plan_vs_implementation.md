@@ -208,3 +208,44 @@ entry — that last one is what the whole Readiness tab's accuracy depends on.
   at defaults) — the user fills those in afterward via the same "Edit Hike Details" →
   "Fetch from OpenStreetMap" flow every other plan already uses, so this needed no new
   plumbing beyond the creation form itself.
+
+## Point 8 — executed (see Services/WeatherService.swift)
+
+- Not part of the original analysis: `WeatherService` returned a hardcoded stub
+  forecast. It's now a real Apple WeatherKit call using the hike's summit coordinates
+  and date (requires the paid Developer Program — see setup below). Temperature is the
+  daily *low*, since the packing list uses it to decide on insulation and the cold end
+  of the day is what a hiker has to be prepared for.
+- Only consumer is `InventoryView`'s packing list (`weatherSpecificItems`: rain gear
+  above 60% precipitation chance, insulated jacket below 10°C). The forecast is not
+  displayed anywhere in the UI, so Apple's attribution requirement (Apple Weather mark
+  and legal link wherever weather data is shown) doesn't apply yet — it will the moment
+  a forecast is displayed.
+- **Limit:** WeatherKit's daily forecast covers about 10 days. A day is matched by
+  nearest instant with a 12-hour tolerance, so a hike past the window is rejected
+  instead of being silently matched to the last day returned. Outside the window (or
+  with no summit coordinates, or on failure) the service returns nil and the packing
+  list simply gets no weather-dependent items — deliberately not a fallback guess.
+  Nothing in the UI currently tells the user why.
+- **Setup required (not yet done):** `com.apple.developer.weatherkit` is in
+  `mountaineer.entitlements`, but the App ID `com.angiebow.tldw.mountaineer` must also
+  have WeatherKit enabled (Xcode → Signing & Capabilities → + Capability → WeatherKit,
+  and/or developer.apple.com → Identifiers → App Services), and the provisioning profile
+  refreshed; propagation can take up to ~30 minutes. Until then every request fails —
+  confirmed on the simulator with `WDSJWTAuthenticatorServiceListener.Errors error 2`,
+  which `WeatherService` logs under the `com.angiebow.tldw.mountaineer` subsystem so it
+  can't be mistaken for "date out of range".
+- **Unverified:** no real forecast has been received yet, so it's not confirmed that
+  WeatherKit returns summit-appropriate temperatures for summit coordinates (the packing
+  rule is `< 10°C`; a valley-floor temperature would rarely trigger it). Check this
+  first once the capability is enabled.
+- Fixed two latent bugs in the stub's plumbing rather than carrying them over: the stub
+  assigned `forecast` 0.5s *after* returning, so `loadChecklist` always read nil on
+  first load (weather items were never really generated); and the shared `forecast`
+  property was never cleared between plans, and could be read by the wrong overlapping
+  load. `WeatherService` is now a stateless `enum` (like `TrailRouteService`/
+  `ElevationService`) whose `fetchForecast` returns the forecast directly.
+- **Known, pre-existing:** `ChecklistService` merges newly generated template items
+  into the saved checklist and never removes them, so a weather item added by one day's
+  forecast stays even if a later forecast no longer calls for it. Harmless with the
+  stub, more visible now that forecasts change.

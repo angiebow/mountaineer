@@ -4,7 +4,6 @@ struct InventoryView: View {
     let plan: HikePlan
 
     @StateObject private var checklistService = ChecklistService()
-    @StateObject private var weatherService = WeatherService()
     @State private var plans: [HikePlan] = []
     @State private var selectedPlanID: UUID?
     @State private var isAddingItem = false
@@ -98,8 +97,8 @@ struct InventoryView: View {
     }
 
     private func loadChecklist(for plan: HikePlan) async {
-        await weatherService.fetchForecast(for: plan)
-        checklistService.generateChecklist(for: plan, weather: weatherService.forecast)
+        let forecast = await WeatherService.fetchForecast(for: plan)
+        checklistService.generateChecklist(for: plan, weather: forecast)
     }
 
     private var planPicker: some View {
