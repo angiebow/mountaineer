@@ -280,7 +280,20 @@ geometry for relations) but showed the numbers were materially wrong, contradict
   reach OpenStreetMap — try again" for request failures and keeps "no route found" for a
   genuinely empty answer.
 
-**Open, not fixed:** `MountainDatabase`'s curated Mount Andong coordinate is wrong. OSM
-places the peak at (-7.3887, 110.3716); the gazetteer has (-7.3706, 110.3122), 6.8 km away.
-Other curated entries were not audited. Still unverified against real data: WeatherKit
-(capability not yet enabled), and every UI flow on a device.
+**Curated coordinate audit (follow-up):** every one of the 60 hand-curated entries in
+`MountainDatabase` was checked against OSM `natural=peak|volcano` nodes of the same name
+within 40 km. 45 sit within 1.5 km of the OSM node; 6 were off by more:
+- **Corrected** (OSM node carries the identical elevation, or is independently confirmed):
+  Nanda Devi (6.7 km off), Mount Andong (6.8 km), Mount Binaiya (3.3 km), Mount Sibayak
+  (2.6 km). Confirmed for Andong: its routes now pass 13 m and 164 m from the summit,
+  where before they were 5.0 and 6.65 km away.
+- **Left alone:** Mount Guntur (1.9 km) and Mount Prau (1.6 km) — their OSM nodes have no
+  elevation to corroborate, and both have sub-peaks/plateaus that could explain a small
+  offset.
+- **Unverifiable by name match (9):** Latimojong, Fansipan, Huangshan, Annapurna, Katahdin,
+  Kilimanjaro, Table Mountain, Mont Blanc, Aoraki Mount Cook — no same-named peak node
+  found (naming/tagging differences), which is not evidence they're wrong.
+- Not audited: the ~13.8k-entry GeoNames gazetteer (`world_mountains.txt`).
+
+Still unverified against real data: WeatherKit (capability not yet enabled), and every UI
+flow on a device.

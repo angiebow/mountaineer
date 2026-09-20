@@ -45,7 +45,7 @@ enum MountainDatabase {
         KnownMountain(name: "Mount Guntur", region: "West Java, Indonesia", aliases: ["Guntur", "Gunung Guntur"], elevationMeters: 2249, latitude: -7.1428, longitude: 107.8386),
         KnownMountain(name: "Mount Salak", region: "West Java, Indonesia", aliases: ["Salak", "Gunung Salak"], elevationMeters: 2211, latitude: -6.7195, longitude: 106.7301),
         KnownMountain(name: "Mount Lawu", region: "Central/East Java, Indonesia", aliases: ["Lawu", "Gunung Lawu"], elevationMeters: 3265, latitude: -7.6250, longitude: 111.1922),
-        KnownMountain(name: "Mount Andong", region: "Central Java, Indonesia", aliases: ["Andong", "Gunung Andong"], elevationMeters: 1726, latitude: -7.3706, longitude: 110.3122),
+        KnownMountain(name: "Mount Andong", region: "Central Java, Indonesia", aliases: ["Andong", "Gunung Andong"], elevationMeters: 1726, latitude: -7.3887, longitude: 110.3716),
         KnownMountain(name: "Mount Ungaran", region: "Central Java, Indonesia", aliases: ["Ungaran", "Gunung Ungaran"], elevationMeters: 2050, latitude: -7.1856, longitude: 110.3411),
         KnownMountain(name: "Ijen Crater", region: "East Java, Indonesia", aliases: ["Ijen", "Kawah Ijen", "Mount Ijen"], elevationMeters: 2799, latitude: -8.0581, longitude: 114.2420),
         KnownMountain(name: "Mount Bromo", region: "East Java, Indonesia", aliases: ["Bromo", "Gunung Bromo"], elevationMeters: 2329, latitude: -7.9425, longitude: 112.9530),
@@ -54,9 +54,9 @@ enum MountainDatabase {
         KnownMountain(name: "Mount Kerinci", region: "Sumatra, Indonesia", aliases: ["Kerinci", "Gunung Kerinci"], elevationMeters: 3805, latitude: -1.6975, longitude: 101.2642),
         KnownMountain(name: "Mount Kelud", region: "East Java, Indonesia", aliases: ["Kelud", "Kelut", "Gunung Kelud"], elevationMeters: 1731, latitude: -7.9306, longitude: 112.3083),
         KnownMountain(name: "Mount Latimojong", region: "South Sulawesi, Indonesia", aliases: ["Latimojong", "Rantemario"], elevationMeters: 3478, latitude: -3.3833, longitude: 119.9333),
-        KnownMountain(name: "Mount Binaiya", region: "Seram, Indonesia", aliases: ["Binaiya", "Gunung Binaiya"], elevationMeters: 3027, latitude: -3.1667, longitude: 129.4833),
+        KnownMountain(name: "Mount Binaiya", region: "Seram, Indonesia", aliases: ["Binaiya", "Gunung Binaiya"], elevationMeters: 3027, latitude: -3.1732, longitude: 129.4545),
         KnownMountain(name: "Kelimutu", region: "Flores, Indonesia", aliases: ["Kelimutu", "Mount Kelimutu"], elevationMeters: 1639, latitude: -8.7583, longitude: 121.8181),
-        KnownMountain(name: "Mount Sibayak", region: "North Sumatra, Indonesia", aliases: ["Sibayak", "Gunung Sibayak"], elevationMeters: 2212, latitude: 3.2231, longitude: 98.5211),
+        KnownMountain(name: "Mount Sibayak", region: "North Sumatra, Indonesia", aliases: ["Sibayak", "Gunung Sibayak"], elevationMeters: 2212, latitude: 3.2394, longitude: 98.5048),
         KnownMountain(name: "Mount Sinabung", region: "North Sumatra, Indonesia", aliases: ["Sinabung", "Gunung Sinabung"], elevationMeters: 2460, latitude: 3.1700, longitude: 98.3927),
 
         // Southeast Asia
@@ -77,7 +77,7 @@ enum MountainDatabase {
         KnownMountain(name: "Mount Everest", region: "Nepal / Tibet", aliases: ["Everest", "Sagarmatha", "Chomolungma"], elevationMeters: 8849, latitude: 27.9881, longitude: 86.9250),
         KnownMountain(name: "Annapurna", region: "Nepal", aliases: ["Annapurna Base Camp"], elevationMeters: 8091, latitude: 28.5961, longitude: 83.8203),
         KnownMountain(name: "Kangchenjunga", region: "Nepal / India", aliases: [], elevationMeters: 8586, latitude: 27.7025, longitude: 88.1475),
-        KnownMountain(name: "Nanda Devi", region: "Uttarakhand, India", aliases: [], elevationMeters: 7816, latitude: 30.3167, longitude: 79.9833),
+        KnownMountain(name: "Nanda Devi", region: "Uttarakhand, India", aliases: [], elevationMeters: 7816, latitude: 30.3761, longitude: 79.9701),
 
         // North America
         KnownMountain(name: "Denali", region: "Alaska, USA", aliases: ["Mount McKinley"], elevationMeters: 6190, latitude: 63.0692, longitude: -151.0070),
