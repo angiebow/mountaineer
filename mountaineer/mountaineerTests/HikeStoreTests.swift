@@ -123,6 +123,26 @@ struct UpcomingHikeTests {
         #expect(HikeStore.upcomingPlan(in: plans, now: today, calendar: calendar)?.name == "soon")
     }
 
+    @Test func theScreensShowTheSoonestUpcomingHikeNotTheEarliestPlan() {
+        let today = date(2026, 9, 20)
+        let plans = [plan("finished", on: date(2026, 9, 1)), plan("soon", on: date(2026, 9, 25)), plan("later", on: date(2026, 10, 1))]
+
+        #expect(HikeStore.primaryPlan(in: plans, now: today, calendar: calendar)?.name == "soon")
+    }
+
+    @Test func withEveryHikeInThePastTheScreensShowTheMostRecentOne() {
+        let today = date(2026, 9, 20)
+        let plans = [plan("oldest", on: date(2026, 8, 1)), plan("latest", on: date(2026, 9, 10)), plan("older", on: date(2026, 8, 20))]
+
+        #expect(HikeStore.primaryPlan(in: plans, now: today, calendar: calendar)?.name == "latest")
+        // ...while anything answering "what's my next hike?" gets nothing rather than a finished hike.
+        #expect(HikeStore.upcomingPlan(in: plans, now: today, calendar: calendar) == nil)
+    }
+
+    @Test func noPlansMeansNoPrimaryPlan() {
+        #expect(HikeStore.primaryPlan(in: [], now: date(2026, 9, 20), calendar: calendar) == nil)
+    }
+
     @Test func daysUntilCountsWholeCalendarDays() {
         let evening = date(2026, 9, 20, hour: 23)
 

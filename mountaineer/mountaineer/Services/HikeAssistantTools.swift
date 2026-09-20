@@ -86,7 +86,7 @@ struct ScheduleHikeTool: Tool {
     }
 }
 
-/// Wraps `HikeStore.nextPlan()` — mirrors `HikeProgressIntent`.
+/// Wraps `HikeStore.upcomingPlan()` — mirrors `HikeProgressIntent`.
 struct GetHikingProgressTool: Tool {
     let name = "getHikingProgress"
     let description = "Gets the user's next scheduled hike: mountain, date, elevation gain, and planned duration."
@@ -95,9 +95,8 @@ struct GetHikingProgressTool: Tool {
     struct Arguments {}
 
     func call(arguments: Arguments) async throws -> String {
-        let plans = HikeStore.loadPlans()
-        guard let plan = plans.first else {
-            return "The user has no hikes scheduled yet."
+        guard let plan = HikeStore.upcomingPlan() else {
+            return "The user has no upcoming hikes scheduled."
         }
 
         return "Next hike: \(plan.name) in \(plan.location) on \(plan.formattedDate). " +
@@ -126,8 +125,8 @@ struct CheckReadinessTool: Tool {
     }
 
     func call(arguments: Arguments) async throws -> String {
-        guard let plan = HikeStore.loadPlans().first else {
-            return "The user has no hikes scheduled yet, so there's nothing to check readiness against."
+        guard let plan = HikeStore.upcomingPlan() else {
+            return "The user has no upcoming hike, so there's nothing to check readiness against."
         }
 
         var parts: [String] = []
@@ -164,8 +163,8 @@ struct GeneratePackingListTool: Tool {
     struct Arguments {}
 
     func call(arguments: Arguments) async throws -> String {
-        guard let plan = HikeStore.loadPlans().first else {
-            return "The user has no hikes scheduled yet, so there's no packing list to generate."
+        guard let plan = HikeStore.upcomingPlan() else {
+            return "The user has no upcoming hike, so there's no packing list to generate."
         }
 
         let items = plan.generatePackingList()
@@ -243,8 +242,8 @@ struct GetRouteTool: Tool {
 
     @MainActor
     func call(arguments: Arguments) async throws -> String {
-        guard let plan = HikeStore.loadPlans().first else {
-            return "The user has no hikes scheduled yet, so there's no route to check."
+        guard let plan = HikeStore.upcomingPlan() else {
+            return "The user has no upcoming hike, so there's no route to check."
         }
 
         guard let latitude = plan.latitude, let longitude = plan.longitude else {

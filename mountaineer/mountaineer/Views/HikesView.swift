@@ -15,7 +15,7 @@ struct HikesView: View {
     @State private var draftText = ""
 
     private var primaryPlan: HikePlan {
-        plans.first ?? plan
+        HikeStore.primaryPlan(in: plans) ?? plan
     }
 
     init(plan: HikePlan) {
@@ -284,10 +284,9 @@ struct HikesView: View {
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(.white)
 
-            // Plans are already sorted closest-first by HikeStore, so the primary card
-            // above is the nearest upcoming hike and this list is everything after it,
-            // in the same chronological order.
-            ForEach(Array(plans.dropFirst())) { journey in
+            // Everything except the primary card above, in HikeStore's chronological order
+            // — which includes hikes that have already passed, so nothing is hidden.
+            ForEach(plans.filter { $0.id != primaryPlan.id }) { journey in
                 Button {
                     editingPlan = journey
                 } label: {

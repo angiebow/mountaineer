@@ -19,7 +19,7 @@ struct HikeNavigationView: View {
     @State private var fullScreenSnapshot: HikeSnapshot?
 
     private var selectedPlan: HikePlan {
-        plans.first { $0.id == selectedPlanID } ?? plans.first ?? plan
+        plans.first { $0.id == selectedPlanID } ?? HikeStore.primaryPlan(in: plans) ?? plan
     }
 
     var body: some View {
@@ -102,7 +102,7 @@ struct HikeNavigationView: View {
             .task {
                 plans = HikeStore.loadPlans()
                 if selectedPlanID == nil {
-                    selectedPlanID = plans.first?.id ?? plan.id
+                    selectedPlanID = HikeStore.primaryPlan(in: plans)?.id ?? plan.id
                 }
                 await geocodeDestinationIfNeeded()
                 snapshots = HikeSnapshotStore.snapshots(for: selectedPlan.id)

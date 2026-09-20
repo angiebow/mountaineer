@@ -350,6 +350,22 @@ flow on a device.
   device build of the widget fails signing (the simulator is fine). **Not verified:** I can't add
   a widget to a home screen or see it render from the CLI, so its layout, and that it updates
   after adding a hike, are unchecked.
-- **Still open, existing:** the app's "primary hike" is `plans.first` (earliest plan) in the
-  Hikes, Inventory, Readiness and Navigation tabs and in the assistant tools, so once a hike's
-  date passes the app keeps showing it while the widget moves on to the next upcoming one.
+- (The app/widget "primary hike" inconsistency noted here was fixed in Point 12.)
+
+## Point 12 — one definition of "next hike" everywhere
+
+- The app treated the earliest stored plan as the current hike in the Hikes, Inventory, Readiness
+  and Navigation tabs, the four assistant tools and two Siri intents, so once a hike's date passed
+  it stayed on top with a "Today" countdown, and the widget (Point 11) disagreed with the app.
+- `HikeStore` now has two rules, both tested: `upcomingPlan` (soonest hike not yet past; a hike
+  today counts; nil if none) and `primaryPlan` (the upcoming one, else the most recent, so a
+  screen never goes blank). The four tabs use `primaryPlan`; "Other journeys" lists every other
+  plan, past ones included, so nothing is hidden. The assistant tools and Siri use `upcomingPlan`
+  and now say there's no upcoming hike instead of presenting a finished one as "next".
+- Also fixes a fabricated Siri answer: with no plans at all, `PackingStatusIntent` and
+  `HikeProgressIntent` read `nextPlan()`, which falls back to the hardcoded sample Rinjani plan, so
+  Siri would list items "still to pack" for a hike that was never scheduled.
+- Checked on the simulator: with a hike from 10 days ago stored alongside an upcoming one, the
+  Hikes tab leads with the upcoming hike. 41 tests pass (3 new for the rule).
+- Unchanged by design: `ContentView` still passes `nextPlan()`, which falls back to the sample plan
+  when the user has no plans at all, so a brand-new install shows the sample hike as a demo.

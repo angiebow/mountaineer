@@ -67,7 +67,9 @@ struct PackingStatusIntent: AppIntent {
     static var openAppWhenRun: Bool = true
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let plan = HikeStore.nextPlan()
+        guard let plan = HikeStore.upcomingPlan() else {
+            return .result(dialog: "You don't have an upcoming hike scheduled.")
+        }
         let missingItems = plan.checklist.filter { !$0.isPacked }.map(\.title)
 
         guard !missingItems.isEmpty else {
@@ -84,7 +86,9 @@ struct HikeProgressIntent: AppIntent {
     static var openAppWhenRun: Bool = true
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let plan = HikeStore.nextPlan()
+        guard let plan = HikeStore.upcomingPlan() else {
+            return .result(dialog: "You don't have an upcoming hike scheduled.")
+        }
 
         guard plan.durationHours > 0 else {
             return .result(dialog: "Your hike is scheduled, but progress tracking has not started yet.")

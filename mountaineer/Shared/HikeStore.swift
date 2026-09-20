@@ -57,8 +57,9 @@ enum HikeStore {
         WidgetCenter.shared.reloadAllTimelines()
     }
 
+    /// The plan the tabs open on, or the sample plan when there are none at all.
     nonisolated static func nextPlan() -> HikePlan {
-        loadPlans().first ?? .sample
+        primaryPlan(in: loadPlans()) ?? .sample
     }
 
     /// The soonest hike that hasn't already passed — a hike dated today still counts.
@@ -67,6 +68,18 @@ enum HikeStore {
         return plans
             .filter { calendar.startOfDay(for: $0.date) >= today }
             .min { $0.date < $1.date }
+    }
+
+    nonisolated static func upcomingPlan() -> HikePlan? {
+        upcomingPlan(in: loadPlans())
+    }
+
+    /// The hike a screen should show as current: the soonest upcoming one, or — when every
+    /// plan is in the past — the most recent, so a screen still has something real to show.
+    /// Anything answering "what's my next hike?" (the assistant, Siri) should use
+    /// `upcomingPlan` instead, which is nil rather than a finished hike.
+    nonisolated static func primaryPlan(in plans: [HikePlan], now: Date = Date(), calendar: Calendar = .current) -> HikePlan? {
+        upcomingPlan(in: plans, now: now, calendar: calendar) ?? plans.max { $0.date < $1.date }
     }
 
     /// Whole calendar days from `now` to `date`; 0 when it's today.
