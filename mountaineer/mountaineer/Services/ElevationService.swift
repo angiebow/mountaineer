@@ -51,8 +51,20 @@ enum ElevationService {
         let elevations = decoded.results.map(\.elevation)
         guard elevations.count >= 2 else { throw ElevationError.requestFailed }
 
+        // A route is a chain of ways in arbitrary direction, so which end is the trailhead
+        // isn't recorded — and summing rises over the whole chain both depends on that
+        // direction and counts the way back down a second time on a there-and-back or
+        // branched route. So gain is defined without it: the climb from the route's lower
+        // end up to its highest point (the summit), which is the ascent a hiker actually
+        // does once, whichever way the chain happens to run.
+        guard let peak = elevations.indices.max(by: { elevations[$0] < elevations[$1] }),
+              let first = elevations.first, let last = elevations.last else {
+            throw ElevationError.requestFailed
+        }
+        let climb = first <= last ? Array(elevations[...peak]) : Array(elevations[peak...].reversed())
+
         var gain = 0.0
-        for (previous, current) in zip(elevations, elevations.dropFirst()) {
+        for (previous, current) in zip(climb, climb.dropFirst()) {
             let delta = current - previous
             if delta > noiseFloorMeters {
                 gain += delta

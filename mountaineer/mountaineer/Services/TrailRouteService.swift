@@ -3,9 +3,14 @@ import CoreLocation
 
 /// A real hiking route near a summit, resolved from OpenStreetMap via the Overpass API.
 struct TrailRoute: Identifiable {
-    var id: String { name }
+    /// The OSM relation id — unique, unlike `name` (two relations can share one).
+    let id: Int
     let name: String
     let distanceKilometers: Double
+    /// How close this route comes to the summit coordinate that was searched, in meters.
+    /// The search covers routes within a radius, so it also returns neighboring peaks'
+    /// routes; this is what tells them apart from routes that actually reach the summit.
+    let distanceFromSummitMeters: Double
     let coordinates: [RouteCoordinate]
 }
 
@@ -21,7 +26,10 @@ struct RouteCoordinate: Codable, Hashable {
 }
 
 enum TrailRouteError: Error {
+    /// Overpass couldn't be reached or answered badly — often transient, since the public
+    /// instance throttles bursts of requests.
     case requestFailed
+    /// Overpass answered fine and has no hiking route near this summit.
     case noRouteFound
 }
 
@@ -29,16 +37,15 @@ enum TrailRouteError: Error {
 /// hand-typed trail length with a computed one and giving `HikeNavigationView` an
 /// actual polyline to draw instead of two disconnected markers.
 ///
-/// This is the app's first outbound network call — everything else (`WeatherService`,
-/// the mountain gazetteer) is stubbed or bundled offline. Kept deliberately simple:
-/// one query, no retries or caching beyond what the caller persists onto `HikePlan`.
+/// One query, no retries or caching beyond what the caller persists onto `HikePlan`.
 enum TrailRouteService {
     private static let endpoint = URL(string: "https://overpass-api.de/api/interpreter")!
     private static let searchRadiusMeters = 15_000
 
-    /// Looks up named hiking routes (OSM `route=hiking` relations) within
-    /// `searchRadiusMeters` of `coordinate`. A summit often has several trailheads
-    /// (e.g. Rinjani's Sembalun and Senaru routes), so this can return more than one.
+    /// Looks up named hiking routes (OSM `route=hiking` relations) with any part within
+    /// `searchRadiusMeters` of `coordinate`, closest to the summit first. A summit often has
+    /// several trailheads (e.g. Rinjani's Sembalun and Senaru routes), and the radius also
+    /// catches neighboring peaks' routes — see `TrailRoute.distanceFromSummitMeters`.
     static func fetchRoutes(near coordinate: CLLocationCoordinate2D) async throws -> [TrailRoute] {
         let query = """
         [out:json][timeout:25];
@@ -73,37 +80,75 @@ enum TrailRouteService {
             throw TrailRouteError.requestFailed
         }
 
-        let routes = decoded.elements.compactMap(routeFromRelation)
+        let routes = decoded.elements
+            .compactMap { route(from: $0, summit: coordinate) }
+            .sorted { $0.distanceFromSummitMeters < $1.distanceFromSummitMeters }
         guard !routes.isEmpty else { throw TrailRouteError.noRouteFound }
         return routes
     }
 
-    /// Concatenates a relation's member-way geometries in member order. This doesn't
-    /// re-stitch shared endpoints or fix direction mismatches between ways — a real
-    /// route-relation stitcher is out of scope for this pass — but member order in a
-    /// well-formed OSM hiking route relation is already head-to-tail, so summing
-    /// consecutive-point distances across the concatenation gives a good real-data
-    /// approximation of trail length.
-    private static func routeFromRelation(_ element: OverpassElement) -> TrailRoute? {
+    private static func route(from element: OverpassElement, summit: CLLocationCoordinate2D) -> TrailRoute? {
         guard element.type == "relation" else { return nil }
 
-        let coordinates = (element.members ?? [])
-            .filter { $0.type == "way" }
-            .flatMap { $0.geometry ?? [] }
-            .map { RouteCoordinate(latitude: $0.lat, longitude: $0.lon) }
-
-        guard coordinates.count >= 2 else { return nil }
-
-        var distanceMeters = 0.0
-        for (previous, current) in zip(coordinates, coordinates.dropFirst()) {
-            let from = CLLocation(latitude: previous.latitude, longitude: previous.longitude)
-            let to = CLLocation(latitude: current.latitude, longitude: current.longitude)
-            distanceMeters += from.distance(from: to)
+        // A relation can list the same way more than once; count each only once.
+        var seenWays = Set<Int>()
+        var ways: [[RouteCoordinate]] = []
+        for member in element.members ?? [] where member.type == "way" {
+            guard let geometry = member.geometry, geometry.count >= 2, seenWays.insert(member.ref).inserted else { continue }
+            ways.append(geometry.map { RouteCoordinate(latitude: $0.lat, longitude: $0.lon) })
         }
+        guard !ways.isEmpty else { return nil }
+
+        // Length is each way's own length, summed. It is deliberately not the length of the
+        // concatenated path: ways are stored in arbitrary direction, so joining one way's last
+        // point to the next way's first adds a straight "jump" as long as the whole next way
+        // whenever it happens to be reversed — that made Semeru 42 km against 21 km of trail.
+        let distanceMeters = ways.reduce(0) { $0 + pathLength($1) }
+        let coordinates = chained(ways)
+
+        let summitLocation = CLLocation(latitude: summit.latitude, longitude: summit.longitude)
+        let closestApproach = coordinates
+            .map { CLLocation(latitude: $0.latitude, longitude: $0.longitude).distance(from: summitLocation) }
+            .min() ?? .infinity
 
         let name = element.tags?["name"] ?? element.tags?["ref"].map { "Route \($0)" } ?? "Unnamed trail"
 
-        return TrailRoute(name: name, distanceKilometers: distanceMeters / 1000, coordinates: coordinates)
+        return TrailRoute(
+            id: element.id,
+            name: name,
+            distanceKilometers: distanceMeters / 1000,
+            distanceFromSummitMeters: closestApproach,
+            coordinates: coordinates
+        )
+    }
+
+    /// Joins ways head to tail by flipping each one to start nearest where the path so far
+    /// ends, so the polyline follows the trail instead of jumping back along reversed ways.
+    /// Ways that genuinely don't touch (branches) still leave a straight connector.
+    private static func chained(_ ways: [[RouteCoordinate]]) -> [RouteCoordinate] {
+        guard var path = ways.first else { return [] }
+
+        // Nothing precedes the first way, so orient it by which end sits nearer the second.
+        if let second = ways.dropFirst().first,
+           let start = path.first, let end = path.last, let secondStart = second.first, let secondEnd = second.last {
+            let nearest: (RouteCoordinate) -> Double = { min(meters($0, secondStart), meters($0, secondEnd)) }
+            if nearest(start) < nearest(end) { path.reverse() }
+        }
+
+        for way in ways.dropFirst() {
+            guard let end = path.last, let wayStart = way.first, let wayEnd = way.last else { continue }
+            path.append(contentsOf: meters(end, wayStart) <= meters(end, wayEnd) ? way : way.reversed())
+        }
+        return path
+    }
+
+    private static func pathLength(_ path: [RouteCoordinate]) -> Double {
+        zip(path, path.dropFirst()).reduce(0) { $0 + meters($1.0, $1.1) }
+    }
+
+    private static func meters(_ a: RouteCoordinate, _ b: RouteCoordinate) -> Double {
+        CLLocation(latitude: a.latitude, longitude: a.longitude)
+            .distance(from: CLLocation(latitude: b.latitude, longitude: b.longitude))
     }
 
     // MARK: - Overpass JSON response shape
@@ -114,12 +159,14 @@ enum TrailRouteService {
 
     private struct OverpassElement: Decodable {
         let type: String
+        let id: Int
         let tags: [String: String]?
         let members: [OverpassMember]?
     }
 
     private struct OverpassMember: Decodable {
         let type: String
+        let ref: Int
         let geometry: [OverpassGeometryPoint]?
     }
 

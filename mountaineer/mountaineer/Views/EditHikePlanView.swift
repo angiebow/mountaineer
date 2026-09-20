@@ -104,7 +104,7 @@ struct EditHikePlanView: View {
                 titleVisibility: .visible
             ) {
                 ForEach(routeCandidates) { route in
-                    Button("\(route.name) (\(String(format: "%.1f", route.distanceKilometers)) km)") {
+                    Button(routeLabel(route)) {
                         apply(route)
                     }
                 }
@@ -145,16 +145,33 @@ struct EditHikePlanView: View {
             do {
                 let routes = try await TrailRouteService.fetchRoutes(near: summitCoordinate)
                 isFetchingRoute = false
-                if routes.count == 1, let onlyRoute = routes.first {
+                // Only skip the picker for a lone route that actually reaches the summit — the
+                // search also returns neighboring peaks' routes, which a single result could be.
+                if routes.count == 1, let onlyRoute = routes.first, onlyRoute.distanceFromSummitMeters <= Self.reachesSummitMeters {
                     apply(onlyRoute)
                 } else {
                     routeCandidates = routes
                 }
-            } catch {
+            } catch TrailRouteError.noRouteFound {
                 isFetchingRoute = false
                 routeFetchMessage = "No OpenStreetMap hiking route found near this summit — enter length manually."
+            } catch {
+                isFetchingRoute = false
+                routeFetchMessage = "Couldn't reach OpenStreetMap — try again in a moment, or enter length manually."
             }
         }
+    }
+
+    /// Genuine routes in OSM pass within ~150 m of their summit; hand-curated summit
+    /// coordinates can be a few km off, so this is only a "looks right" bar, not a filter.
+    private static let reachesSummitMeters = 1_000.0
+
+    private func routeLabel(_ route: TrailRoute) -> String {
+        var label = "\(route.name) (\(String(format: "%.1f", route.distanceKilometers)) km)"
+        if route.distanceFromSummitMeters > Self.reachesSummitMeters {
+            label += " · \(String(format: "%.0f", route.distanceFromSummitMeters / 1000)) km from summit"
+        }
+        return label
     }
 
     private func apply(_ route: TrailRoute) {

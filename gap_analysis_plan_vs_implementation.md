@@ -249,3 +249,38 @@ entry — that last one is what the whole Readiness tab's accuracy depends on.
   into the saved checklist and never removes them, so a weather item added by one day's
   forecast stays even if a later forecast no longer calls for it. Harmless with the
   stub, more visible now that forecasts change.
+
+## Point 9 — live-API verification of Points 2 and 6, and the bugs it found
+
+Points 2 (OSM route) and 6 (elevation gain) shipped after build-and-launch checks only.
+Running `TrailRouteService`/`ElevationService` against the real Overpass and Open-Topo-Data
+APIs (macOS harness) confirmed the Overpass assumption (`out geom;` returns member-way
+geometry for relations) but showed the numbers were materially wrong, contradicting the
+"good enough approximation" claim made in Point 2:
+
+- **Distance overstated up to 2x.** Ways are stored in arbitrary direction; joining one
+  way's last point to the next's first added a straight "jump" as long as the whole next
+  way whenever it was reversed, and a way listed twice was counted twice. Semeru measured
+  42.2 km against 20.8 km of actual trail. Distance is now the sum of each unique way's own
+  length, and the polyline is chained head-to-tail so it no longer draws those jumps.
+- **Elevation gain overstated.** It summed rises in whatever direction the chain ran, so
+  it depended on which end happened to be first and counted the way back down on
+  there-and-back routes (Semeru 3,334 m). Gain is now the climb from the route's lower end
+  to its highest point. Re-measured: Semeru 1,999 m, Rinjani/Senaru 3,750 m, Merbabu/Selo
+  1,275 m (reference net climbs ~1,600 / ~3,100 / ~1,250 m; the first two run higher
+  because the routes include intermediate dips, Merbabu matches closely).
+- **Neighboring peaks' routes** (the search radius catches them, e.g. Timbanuh for
+  Rinjani, Merapi for Merbabu) appeared as equal candidates, and a lone wrong route was
+  auto-applied. Routes are now keyed by OSM relation id, ranked by closest approach to the
+  summit, labelled "N km from summit" in the picker when over 1 km, and never auto-applied
+  unless they reach the summit. A hard filter was tried and rejected: Andong's own routes
+  sit 5-6.6 km from its gazetteer coordinate, overlapping the wrong-peak routes.
+- **Transient failures were reported as "no route found."** Overpass throttles bursts of
+  requests (observed: one failed query, one non-JSON response). The UI now says "Couldn't
+  reach OpenStreetMap — try again" for request failures and keeps "no route found" for a
+  genuinely empty answer.
+
+**Open, not fixed:** `MountainDatabase`'s curated Mount Andong coordinate is wrong. OSM
+places the peak at (-7.3887, 110.3716); the gazetteer has (-7.3706, 110.3122), 6.8 km away.
+Other curated entries were not audited. Still unverified against real data: WeatherKit
+(capability not yet enabled), and every UI flow on a device.
