@@ -48,18 +48,25 @@ enum ElevationService {
             throw ElevationError.requestFailed
         }
 
-        let elevations = decoded.results.map(\.elevation)
-        guard elevations.count >= 2 else { throw ElevationError.requestFailed }
-
-        // A route is a chain of ways in arbitrary direction, so which end is the trailhead
-        // isn't recorded — and summing rises over the whole chain both depends on that
-        // direction and counts the way back down a second time on a there-and-back or
-        // branched route. So gain is defined without it: the climb from the route's lower
-        // end up to its highest point (the summit), which is the ascent a hiker actually
-        // does once, whichever way the chain happens to run.
-        guard let peak = elevations.indices.max(by: { elevations[$0] < elevations[$1] }),
-              let first = elevations.first, let last = elevations.last else {
+        guard let gain = climbGain(along: decoded.results.map(\.elevation)) else {
             throw ElevationError.requestFailed
+        }
+        return gain
+    }
+
+    /// Elevation gain from a sequence of elevations sampled along a route (meters).
+    ///
+    /// A route is a chain of ways in arbitrary direction, so which end is the trailhead
+    /// isn't recorded — and summing rises over the whole chain both depends on that
+    /// direction and counts the way back down a second time on a there-and-back or
+    /// branched route. So gain is defined without it: the climb from the route's lower
+    /// end up to its highest point (the summit), which is the ascent a hiker actually
+    /// does once, whichever way the chain happens to run.
+    static func climbGain(along elevations: [Double]) -> Int? {
+        guard elevations.count >= 2,
+              let peak = elevations.indices.max(by: { elevations[$0] < elevations[$1] }),
+              let first = elevations.first, let last = elevations.last else {
+            return nil
         }
         let climb = first <= last ? Array(elevations[...peak]) : Array(elevations[peak...].reversed())
 
@@ -77,7 +84,7 @@ enum ElevationService {
     /// Evenly spaced by index (not distance) — good enough for a first real-data
     /// pass, and keeps this to one HTTP request instead of paging through hundreds
     /// of raw OSM nodes against a rate-limited free API.
-    private static func downsample(_ coordinates: [RouteCoordinate], to maxCount: Int) -> [RouteCoordinate] {
+    static func downsample(_ coordinates: [RouteCoordinate], to maxCount: Int) -> [RouteCoordinate] {
         guard coordinates.count > maxCount else { return coordinates }
 
         let stride = Double(coordinates.count - 1) / Double(maxCount - 1)

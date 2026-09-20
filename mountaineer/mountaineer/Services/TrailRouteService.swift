@@ -90,31 +90,39 @@ enum TrailRouteService {
     private static func route(from element: OverpassElement, summit: CLLocationCoordinate2D) -> TrailRoute? {
         guard element.type == "relation" else { return nil }
 
+        let ways: [(ref: Int, points: [RouteCoordinate])] = (element.members ?? [])
+            .filter { $0.type == "way" }
+            .compactMap { member in
+                guard let geometry = member.geometry, geometry.count >= 2 else { return nil }
+                return (member.ref, geometry.map { RouteCoordinate(latitude: $0.lat, longitude: $0.lon) })
+            }
+
+        let name = element.tags?["name"] ?? element.tags?["ref"].map { "Route \($0)" } ?? "Unnamed trail"
+        return buildRoute(id: element.id, name: name, ways: ways, summit: summit)
+    }
+
+    /// The pure part of turning a relation's member ways into a `TrailRoute` — separate
+    /// from the Overpass decoding so it can be tested without the network.
+    static func buildRoute(id: Int, name: String, ways: [(ref: Int, points: [RouteCoordinate])], summit: CLLocationCoordinate2D) -> TrailRoute? {
         // A relation can list the same way more than once; count each only once.
         var seenWays = Set<Int>()
-        var ways: [[RouteCoordinate]] = []
-        for member in element.members ?? [] where member.type == "way" {
-            guard let geometry = member.geometry, geometry.count >= 2, seenWays.insert(member.ref).inserted else { continue }
-            ways.append(geometry.map { RouteCoordinate(latitude: $0.lat, longitude: $0.lon) })
-        }
-        guard !ways.isEmpty else { return nil }
+        let uniqueWays = ways.filter { seenWays.insert($0.ref).inserted }.map(\.points)
+        guard !uniqueWays.isEmpty else { return nil }
 
         // Length is each way's own length, summed. It is deliberately not the length of the
         // concatenated path: ways are stored in arbitrary direction, so joining one way's last
         // point to the next way's first adds a straight "jump" as long as the whole next way
         // whenever it happens to be reversed — that made Semeru 42 km against 21 km of trail.
-        let distanceMeters = ways.reduce(0) { $0 + pathLength($1) }
-        let coordinates = chained(ways)
+        let distanceMeters = uniqueWays.reduce(0) { $0 + pathLength($1) }
+        let coordinates = chained(uniqueWays)
 
         let summitLocation = CLLocation(latitude: summit.latitude, longitude: summit.longitude)
         let closestApproach = coordinates
             .map { CLLocation(latitude: $0.latitude, longitude: $0.longitude).distance(from: summitLocation) }
             .min() ?? .infinity
 
-        let name = element.tags?["name"] ?? element.tags?["ref"].map { "Route \($0)" } ?? "Unnamed trail"
-
         return TrailRoute(
-            id: element.id,
+            id: id,
             name: name,
             distanceKilometers: distanceMeters / 1000,
             distanceFromSummitMeters: closestApproach,

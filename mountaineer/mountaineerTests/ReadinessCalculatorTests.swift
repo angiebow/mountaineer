@@ -1,0 +1,57 @@
+import Testing
+import Foundation
+@testable import mountaineer
+
+struct ReadinessCalculatorTests {
+    // MARK: - Cardio recovery
+
+    @Test func recoveryOverThirtyIsReady() {
+        let result = ReadinessCalculator.heartRateRecovery(activeHeartRate: 150, oneMinuteRestHeartRate: 115)
+        #expect(result.hrr == 35)
+        #expect(result.verdict == .ready)
+    }
+
+    @Test func recoveryBetweenTwentyAndThirtyIsBorderline() {
+        #expect(ReadinessCalculator.heartRateRecovery(activeHeartRate: 150, oneMinuteRestHeartRate: 125).verdict == .borderline)
+        // The boundaries themselves are borderline: ready needs more than 30, not ready less than 20.
+        #expect(ReadinessCalculator.heartRateRecovery(activeHeartRate: 150, oneMinuteRestHeartRate: 120).verdict == .borderline)
+        #expect(ReadinessCalculator.heartRateRecovery(activeHeartRate: 150, oneMinuteRestHeartRate: 130).verdict == .borderline)
+    }
+
+    @Test func recoveryUnderTwentyIsNotReady() {
+        #expect(ReadinessCalculator.heartRateRecovery(activeHeartRate: 150, oneMinuteRestHeartRate: 135).verdict == .notReady)
+        #expect(ReadinessCalculator.heartRateRecovery(activeHeartRate: 150, oneMinuteRestHeartRate: 131).verdict == .notReady)
+    }
+
+    // MARK: - Trail difficulty
+
+    @Test func difficultyNeedsBothDistanceAndElevationGain() {
+        #expect(ReadinessCalculator.difficulty(distanceKilometers: 0, elevationGainMeters: 500) == nil)
+        #expect(ReadinessCalculator.difficulty(distanceKilometers: 10, elevationGainMeters: 0) == nil)
+    }
+
+    @Test func difficultyMatchesTheSoCalHikerAndEnergyMilesFormulas() throws {
+        let result = try #require(ReadinessCalculator.difficulty(distanceKilometers: 10, elevationGainMeters: 1000))
+
+        // sqrt(2 x 6.21371 mi x 3280.84 ft) and 6.21371 + 3280.84 / 500
+        #expect(abs(result.rating - 201.9) < 0.5)
+        #expect(abs(result.energyMiles - 12.78) < 0.01)
+        #expect(result.label == "Very Strenuous")
+    }
+
+    @Test func aShortEasyHikeIsLabelledEasiest() throws {
+        let result = try #require(ReadinessCalculator.difficulty(distanceKilometers: 3, elevationGainMeters: 100))
+        #expect(result.label == "Easiest")
+    }
+
+    // MARK: - Endurance
+
+    @Test func naismithAllowsAnHourPerThreeMilesAndPerTwoThousandFeet() throws {
+        let hours = try #require(ReadinessCalculator.naismithHours(distanceKilometers: 10, elevationGainMeters: 1000))
+        #expect(abs(hours - 3.71) < 0.01)
+    }
+
+    @Test func naismithNeedsBothDistanceAndElevationGain() {
+        #expect(ReadinessCalculator.naismithHours(distanceKilometers: 0, elevationGainMeters: 500) == nil)
+    }
+}

@@ -297,3 +297,25 @@ within 40 km. 45 sit within 1.5 km of the OSM node; 6 were off by more:
 
 Still unverified against real data: WeatherKit (capability not yet enabled), and every UI
 flow on a device.
+
+## Point 10 — unit tests for the route/elevation/weather/readiness logic
+
+- The project had no test target, and the route and elevation logic had already been wrong
+  once (Point 9). Added a `mountaineerTests` unit-test target (Swift Testing, hosted in the
+  app) with 28 tests: way chaining, distance, duplicate ways, gaps, closest approach to the
+  summit; elevation gain (direction independence, there-and-back, noise floor) and
+  downsampling; forecast-day matching (timezone offset, out-of-window rejection); and the
+  existing `ReadinessCalculator` formulas and verdict boundaries.
+- To make the logic testable it was pulled out of the network functions into `internal`
+  pure functions: `TrailRouteService.buildRoute`, `ElevationService.climbGain`/`downsample`,
+  `WeatherService.nearestDayIndex`. Behavior is unchanged.
+- The tests were checked against the bugs they exist for: with the Point 9 bugs (and the
+  forecast-window tolerance) temporarily reintroduced, five tests fail, one per bug.
+- The target was added by editing `project.pbxproj` directly (validated with `plutil`,
+  recognized by `xcodebuild -list`, and used by the existing `mountaineer` scheme).
+- Run: `xcodebuild test -project mountaineer.xcodeproj -scheme mountaineer -destination
+  'platform=iOS Simulator,name=iPhone 17 Pro'` (with `DEVELOPER_DIR` pointing at Xcode.app),
+  or Cmd-U in Xcode.
+- **Not covered:** the Overpass/Open-Topo-Data/WeatherKit network layers and response
+  decoding, every SwiftUI view, and the Foundation Models tools. Those still rely on live
+  checks and on-device testing.

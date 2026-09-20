@@ -20,6 +20,13 @@
 			remoteGlobalIDString = FD725A9F304E9E4D002D33E0;
 			remoteInfo = MountaineerWidgetExtension;
 		};
+		FD725B06304E9E4D002D33E0 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = FD1893F93046B47A00CAB64A /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = FD1894003046B47A00CAB64A;
+			remoteInfo = mountaineer;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -41,6 +48,7 @@
 		FD725AA0304E9E4D002D33E0 /* MountaineerWidgetExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = MountaineerWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		FD725AA2304E9E4D002D33E0 /* WidgetKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WidgetKit.framework; path = System/Library/Frameworks/WidgetKit.framework; sourceTree = SDKROOT; };
 		FD725AA4304E9E4D002D33E0 /* SwiftUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = System/Library/Frameworks/SwiftUI.framework; sourceTree = SDKROOT; };
+		FD725B01304E9E4D002D33E0 /* mountaineerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = mountaineerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -67,6 +75,11 @@
 			path = MountaineerWidget;
 			sourceTree = "<group>";
 		};
+		FD725B02304E9E4D002D33E0 /* mountaineerTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = mountaineerTests;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -86,6 +99,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		FD725B04304E9E4D002D33E0 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -94,6 +114,7 @@
 			children = (
 				FD1894033046B47A00CAB64A /* mountaineer */,
 				FD725AA6304E9E4D002D33E0 /* MountaineerWidget */,
+				FD725B02304E9E4D002D33E0 /* mountaineerTests */,
 				FD725AA1304E9E4D002D33E0 /* Frameworks */,
 				FD1894023046B47A00CAB64A /* Products */,
 			);
@@ -104,6 +125,7 @@
 			children = (
 				FD1894013046B47A00CAB64A /* mountaineer.app */,
 				FD725AA0304E9E4D002D33E0 /* MountaineerWidgetExtension.appex */,
+				FD725B01304E9E4D002D33E0 /* mountaineerTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -166,6 +188,29 @@
 			productReference = FD725AA0304E9E4D002D33E0 /* MountaineerWidgetExtension.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		FD725B00304E9E4D002D33E0 /* mountaineerTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = FD725B08304E9E4D002D33E0 /* Build configuration list for PBXNativeTarget "mountaineerTests" */;
+			buildPhases = (
+				FD725B03304E9E4D002D33E0 /* Sources */,
+				FD725B04304E9E4D002D33E0 /* Frameworks */,
+				FD725B05304E9E4D002D33E0 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				FD725B07304E9E4D002D33E0 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				FD725B02304E9E4D002D33E0 /* mountaineerTests */,
+			);
+			name = mountaineerTests;
+			packageProductDependencies = (
+			);
+			productName = mountaineerTests;
+			productReference = FD725B01304E9E4D002D33E0 /* mountaineerTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -181,6 +226,10 @@
 					};
 					FD725A9F304E9E4D002D33E0 = {
 						CreatedOnToolsVersion = 26.6;
+					};
+					FD725B00304E9E4D002D33E0 = {
+						CreatedOnToolsVersion = 26.6;
+						TestTargetID = FD1894003046B47A00CAB64A;
 					};
 				};
 			};
@@ -200,6 +249,7 @@
 			targets = (
 				FD1894003046B47A00CAB64A /* mountaineer */,
 				FD725A9F304E9E4D002D33E0 /* MountaineerWidgetExtension */,
+				FD725B00304E9E4D002D33E0 /* mountaineerTests */,
 			);
 		};
 /* End PBXProject section */
@@ -213,6 +263,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		FD725A9E304E9E4D002D33E0 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		FD725B05304E9E4D002D33E0 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -236,6 +293,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		FD725B03304E9E4D002D33E0 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -243,6 +307,11 @@
 			isa = PBXTargetDependency;
 			target = FD725A9F304E9E4D002D33E0 /* MountaineerWidgetExtension */;
 			targetProxy = FD725AAE304E9E4E002D33E0 /* PBXContainerItemProxy */;
+		};
+		FD725B07304E9E4D002D33E0 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = FD1894003046B47A00CAB64A /* mountaineer */;
+			targetProxy = FD725B06304E9E4D002D33E0 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -498,6 +567,50 @@
 			};
 			name = Release;
 		};
+		FD725B09304E9E4D002D33E0 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = S4Z9KPA382;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.angiebow.tldw.mountaineerTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/mountaineer.app/mountaineer";
+			};
+			name = Debug;
+		};
+		FD725B0A304E9E4D002D33E0 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = S4Z9KPA382;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.angiebow.tldw.mountaineerTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/mountaineer.app/mountaineer";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -524,6 +637,15 @@
 			buildConfigurations = (
 				FD725AB3304E9E4E002D33E0 /* Debug */,
 				FD725AB4304E9E4E002D33E0 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		FD725B08304E9E4D002D33E0 /* Build configuration list for PBXNativeTarget "mountaineerTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				FD725B09304E9E4D002D33E0 /* Debug */,
+				FD725B0A304E9E4D002D33E0 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

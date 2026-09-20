@@ -48,14 +48,10 @@ enum WeatherService {
             return nil
         }
 
-        // A day's `date` is midnight *at the summit*, while the hike date is a calendar day
-        // chosen on the device — so match by nearest instant, not by equality. The 12-hour
-        // tolerance is what stops a hike beyond the forecast window from being silently
-        // matched to the last day WeatherKit did return.
-        guard let day = days.min(by: { abs($0.date.timeIntervalSince(hikeDayStart)) < abs($1.date.timeIntervalSince(hikeDayStart)) }),
-              abs(day.date.timeIntervalSince(hikeDayStart)) <= 12 * 3600 else {
+        guard let index = nearestDayIndex(in: days.map(\.date), to: hikeDayStart) else {
             return nil
         }
+        let day = days[index]
 
         // The daily low, not the high: the packing list uses temperature to decide whether
         // insulation is needed, and the cold end of the day (pre-dawn summit pushes, camp
@@ -66,6 +62,19 @@ enum WeatherService {
             windSpeed: Int(day.wind.speed.converted(to: .kilometersPerHour).value.rounded()),
             conditions: day.condition.description
         )
+    }
+
+    /// Index of the date nearest `target`, or nil if none is within 12 hours of it. A day's
+    /// `date` is midnight *at the summit*, while the hike date is a calendar day chosen on
+    /// the device — so match by nearest instant, not by equality. The tolerance is what
+    /// stops a hike beyond the forecast window from being silently matched to the last day
+    /// WeatherKit did return.
+    static func nearestDayIndex(in dates: [Date], to target: Date) -> Int? {
+        guard let index = dates.indices.min(by: { abs(dates[$0].timeIntervalSince(target)) < abs(dates[$1].timeIntervalSince(target)) }),
+              abs(dates[index].timeIntervalSince(target)) <= 12 * 3600 else {
+            return nil
+        }
+        return index
     }
 
     private static func isWorthRequesting(_ date: Date) -> Bool {
