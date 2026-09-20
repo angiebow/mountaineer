@@ -221,15 +221,20 @@ struct GetHealthSummaryTool: Tool {
     }
 }
 
-/// Wraps the same summit-coordinate/distance logic `HikeNavigationView` uses — mirrors
-/// the Navigation tab, but as a tool the model can call from a plain-text question
-/// like "how far is the summit from here?". Reads whatever location fix is already
-/// available rather than requesting authorization or forcing a fresh update, for the
-/// same reason `GetHealthSummaryTool` doesn't perform a fresh HealthKit fetch: tool
-/// calls should stay fast and side-effect-light.
+/// Answers route questions for the next upcoming hike ("how long is it?", "how far is the
+/// summit from here?") from what the plan actually stores: the summit coordinates, the trail
+/// length and elevation gain (fetched from OpenStreetMap or typed in), and a Naismith's Rule
+/// time for that trail. Reads whatever location fix is already available rather than requesting
+/// authorization or forcing a fresh update, for the same reason `GetHealthSummaryTool` doesn't
+/// perform a fresh HealthKit fetch: tool calls should stay fast and side-effect-light.
+///
+/// The distance from the user's current location is deliberately given as a bare straight-line
+/// figure with no time attached: hiking pace applies to the trail, not to getting to the
+/// trailhead, and dividing that distance by a walking speed produced answers like "140 hours"
+/// for someone in another city.
 struct GetRouteTool: Tool {
     let name = "getRoute"
-    let description = "Gets the summit coordinates for the user's next scheduled hike, plus straight-line distance and estimated hiking time from the user's current location, if location access is available."
+    let description = "Gets the route for the user's next upcoming hike: the summit coordinates, the planned trail length, elevation gain and estimated hiking time when known, and the straight-line distance from the user's current location if location access is available."
 
     @Generable
     struct Arguments {}
@@ -246,24 +251,37 @@ struct GetRouteTool: Tool {
             return "The user has no upcoming hike, so there's no route to check."
         }
 
-        guard let latitude = plan.latitude, let longitude = plan.longitude else {
-            return "\(plan.name)'s summit coordinates aren't known yet, so a route can't be computed."
-        }
-
-        var parts = ["Summit of \(plan.name) is at \(String(format: "%.4f", latitude)), \(String(format: "%.4f", longitude))."]
-
+        var straightLineKilometers: Double?
         let isAuthorized = locationService.authorizationStatus == .authorizedWhenInUse || locationService.authorizationStatus == .authorizedAlways
-        guard isAuthorized, let current = locationService.currentLocation else {
-            parts.append("The user's current location isn't available, so distance and ETA can't be computed.")
-            return parts.joined(separator: " ")
+        if isAuthorized, let current = locationService.currentLocation, let latitude = plan.latitude, let longitude = plan.longitude {
+            straightLineKilometers = current.distance(from: CLLocation(latitude: latitude, longitude: longitude)) / 1000
         }
 
-        let destination = CLLocation(latitude: latitude, longitude: longitude)
-        let distanceKilometers = current.distance(from: destination) / 1000
-        let averageHikingSpeedKmh = 3.5
-        let etaHours = distanceKilometers / averageHikingSpeedKmh
+        return Self.summary(for: plan, straightLineKilometers: straightLineKilometers)
+    }
 
-        parts.append(String(format: "Straight-line distance from the user's current location is %.1f km, roughly %.1f hours of hiking at an average pace.", distanceKilometers, etaHours))
+    static func summary(for plan: HikePlan, straightLineKilometers: Double?) -> String {
+        var parts: [String] = []
+
+        if let latitude = plan.latitude, let longitude = plan.longitude {
+            parts.append("Summit of \(plan.name) is at \(String(format: "%.4f", latitude)), \(String(format: "%.4f", longitude)).")
+        } else {
+            parts.append("\(plan.name)'s summit coordinates aren't known yet.")
+        }
+
+        if let hours = ReadinessCalculator.naismithHours(distanceKilometers: plan.lengthKilometers, elevationGainMeters: plan.elevationGain) {
+            parts.append("The planned trail is \(String(format: "%.1f", plan.lengthKilometers)) km with \(plan.elevationGain) m of elevation gain, about \(String(format: "%.1f", hours)) hours by Naismith's Rule.")
+        } else if plan.lengthKilometers > 0 {
+            parts.append("The planned trail is \(String(format: "%.1f", plan.lengthKilometers)) km; its elevation gain isn't known yet, so a hiking time can't be estimated.")
+        } else {
+            parts.append("The plan has no trail length or elevation gain yet.")
+        }
+
+        if let straightLineKilometers {
+            parts.append(String(format: "The summit is %.1f km in a straight line from the user's current location — that is not the trail distance or a hiking time.", straightLineKilometers))
+        } else if plan.latitude != nil {
+            parts.append("The user's current location isn't available, so their distance from the summit can't be computed.")
+        }
 
         return parts.joined(separator: " ")
     }

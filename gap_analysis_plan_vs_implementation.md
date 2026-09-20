@@ -369,3 +369,20 @@ flow on a device.
   Hikes tab leads with the upcoming hike. 41 tests pass (3 new for the rule).
 - Unchanged by design: `ContentView` still passes `nextPlan()`, which falls back to the sample plan
   when the user has no plans at all, so a brand-new install shows the sample hike as a demo.
+
+## Point 13 — `getRoute` answers from the plan's real trail data
+
+- `getRoute` gave summit coordinates plus "straight-line distance from the user's current
+  location, roughly N hours of hiking at an average pace" (distance / 3.5 km/h). Hiking pace
+  applies to the trail, not to reaching the trailhead, so someone in another city asking about
+  a hike ~500 km away was told to expect ~140 hours. It also ignored the trail length and
+  elevation gain the plan now stores (Points 2 and 6).
+- It now reports the planned trail length and elevation gain with a Naismith's Rule time when
+  both are known (says what's missing when only one is), the summit coordinates, and the
+  distance from the user's current location as a straight-line figure explicitly labelled as not
+  a trail distance or hiking time. Wording lives in `GetRouteTool.summary(for:straightLineKilometers:)`
+  so it is testable; the tool uses the upcoming hike (Point 12).
+- 6 tests (47 total); putting the old ETA back fails the regression test.
+- Not changed: the Navigation tab's "ETA to Destination" tile still divides straight-line
+  distance by 3.5 km/h. It's a live on-trail readout rather than an answer about a distant hike,
+  but it has the same flaw when the user is far from the summit.
