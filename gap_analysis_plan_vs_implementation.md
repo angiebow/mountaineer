@@ -532,3 +532,61 @@ flow on a device.
   starts open), so the lookup was tested directly instead. Not exercised: the offline and busy messages, and
   tapping "Try again". If it still fails on a device, the log line under category `TrailRouteService`
   (Xcode console, or Console.app) now says why.
+
+## Point 19 — hiking duration is estimated, and personalized from Health
+
+- **Report:** "can't we calculate the hiking duration based on user HealthKit data". A new hike's Duration tile
+  was always 0: nothing computed `HikePlan.durationHours` and Edit Hike has no duration field.
+- **Decided with the user:** duration means total time on the trail, up and back; personalization scales the
+  standard estimate by the user's own pace from past hikes.
+- **How it works** (`DurationEstimator`, pure and tested):
+  - Standard estimate = Naismith's Rule (the one the Readiness tab already uses) over the whole day: the trail
+    length walked twice, the elevation gain climbed once. This assumes an out-and-back hike; a loop or a
+    traverse would be shorter than it says.
+  - Personalizing: for each of the user's walking and hiking workouts from the last year, Naismith's Rule
+    predicts a time from the distance and ascent the workout recorded; actual time divided by that is how much
+    slower or faster than the rule they are. The median ratio scales the estimate (median, so one odd workout
+    doesn't move it; capped to 0.6x-2.0x).
+  - Which workouts count: at least 3 km, 45 minutes and 100 m of recorded ascent, and a ratio between 0.4 and
+    3.0 (outside that is a glitched or mislabelled workout). Workouts without distance or ascent are skipped.
+    Fewer than 3 usable ones, or no Health access, gives the standard estimate and the tile says so.
+- **UI:** the Duration tile shows whole hours with "hours · your pace" or "hours · standard pace", or "--" with
+  what's missing ("add length & gain"). Tapping it explains the number, and offers "Connect Health" when Health
+  hasn't been authorized (until now access was only requested from the Readiness tab).
+- **Consistency:** the whole-hour figure is saved to `HikePlan.durationHours`, so the packing list, training
+  text, assistant and Siri progress answer use the same number. It is saved only after Health has been read
+  (otherwise the empty list would flip the stored value back and forth on every tab rebuild) and only when it
+  differs, so the plan-changed rebuild it triggers ends there.
+- **Verified:** 12 new tests (109 total): the standard formula, both median cases, outlier resistance, each
+  exclusion rule, the cap, the 3-hike minimum, rounding. Simulator: the tile shows the standard estimate with
+  Health unauthorized.
+- **Not verified:** the HealthKit read itself. The simulator can't be authorized from the command line and has
+  no workouts, so the query (distance from workout statistics, ascent from `HKMetadataKeyElevationAscended`) is
+  compile-checked only. Real Apple Watch hiking workouts should carry both, but a workout logged another way
+  may not and would be skipped. Also not exercised: tapping the tile and the Connect Health button.
+- **Not changed:** the Readiness Endurance check still compares against one-way Naismith time, so its number
+  differs from this tile's total time.
+
+## Point 20 — the Hikes tab's Navigation tile opens the Navigation tab, framed on you and the summit
+
+- **Report:** the Navigation tile on the Hikes tab did nothing when tapped (its arrow button had no action),
+  and it should take the user to the Navigation tab with their current location and the mountain's summit.
+- **Changes:**
+  - `ContentView` now tracks the selected tab; the Navigation tile switches to the Navigation tab, which
+    already opens on the same hike (both use the soonest upcoming hike). The selection lives outside the
+    view that is rebuilt on every scene activation and plan change, so a rebuild no longer sends the user
+    back to Hikes.
+  - Tapping the tile asks for location access if it hasn't been asked yet (previously only an
+    "Enable Location" button on the Navigation tab did).
+  - The Navigation tab's map used to frame only the summit, with a 0.3° span, so the user's position was
+    usually off screen. Once there is a location fix and a summit it now frames both (`MapFraming`, with
+    padding and a 2 km minimum), once per hike so later location updates don't yank the camera while the
+    user is looking around. A dashed straight line joins the user to the summit; the trail is still the
+    solid line.
+- **Verified:** 3 new tests (112 total) for the framing (both points inside with room around them, order
+  doesn't matter, nearby points don't zoom to street level). In the simulator, with a simulated position in
+  Jakarta and Merbabu as the hike, the Navigation tab framed both and the Distance tile read 420.4 km.
+- **Not verified:** tapping the tile (the simulator can't tap from the command line, so the tab was opened
+  with a temporary launch hook that has been removed); the location prompt appearing from the tile; and the
+  dashed line and summit marker, which were below the visible part of the screen in my screenshot. The route
+  is a straight line, not turn-by-turn directions.

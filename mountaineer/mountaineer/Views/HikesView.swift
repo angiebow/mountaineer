@@ -1,4 +1,5 @@
 import SwiftUI
+import CoreLocation
 import UIKit
 
 struct HikesView: View {
@@ -15,6 +16,7 @@ struct HikesView: View {
     @State private var photoRevision = 0
     @State private var isFetchingTrail = false
     @State private var isChoosingRoute = false
+    @State private var isShowingDurationInfo = false
 
     @StateObject private var healthService: HealthService
     @StateObject private var locationService: LocationService
@@ -25,8 +27,12 @@ struct HikesView: View {
         HikeStore.primaryPlan(in: plans) ?? plan
     }
 
-    init(plan: HikePlan) {
+    /// Switches to the Navigation tab; the tab bar lives in `ContentView`.
+    private let onOpenNavigation: () -> Void
+
+    init(plan: HikePlan, onOpenNavigation: @escaping () -> Void = {}) {
         self.plan = plan
+        self.onOpenNavigation = onOpenNavigation
         let health = HealthService()
         let location = LocationService()
         _healthService = StateObject(wrappedValue: health)
@@ -86,17 +92,19 @@ struct HikesView: View {
                     HStack(spacing: 12) {
                         StatTile(
                             title: "Duration",
-                            value: "\(primaryPlan.durationHours)",
-                            subtitle: "hours on trail",
+                            value: durationTile.value,
+                            subtitle: durationTile.subtitle,
                             icon: "clock.fill",
-                            tint: Theme.cardBackgroundElevated
+                            tint: Theme.cardBackgroundElevated,
+                            onTap: durationEstimate == nil ? nil : { isShowingDurationInfo = true }
                         )
                         StatTile(
                             title: "Navigation",
                             value: primaryPlan.latitude != nil ? "Set" : "--",
                             subtitle: "coordinates saved",
                             icon: "location.fill",
-                            tint: Theme.accent
+                            tint: Theme.accent,
+                            onTap: openNavigation
                         )
                     }
                     .padding(.horizontal, 20)
@@ -140,6 +148,9 @@ struct HikesView: View {
                 isFetchingTrail = false
                 plans = HikeStore.loadPlans()
             }
+            .task(id: DurationTaskKey(planID: primaryPlan.id, isSaved: isPrimaryPlanSaved, hours: storedDurationHours, isSettled: isPaceSettled)) {
+                saveDurationEstimate()
+            }
             .task {
                 if healthService.authorizationState == .authorized {
                     await healthService.fetchRecentActivity()
@@ -157,6 +168,17 @@ struct HikesView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: PendingHikeStore.didChangeNotification)) { _ in
                 pendingHike = PendingHikeStore.load()
+            }
+            .alert("How long is this hike?", isPresented: $isShowingDurationInfo) {
+                // Health access is only ever asked for from the Readiness tab, so offer it here too.
+                if healthService.authorizationState == .notRequested {
+                    Button("Connect Health") { Task { await healthService.requestAuthorization() } }
+                    Button("Not now", role: .cancel) {}
+                } else {
+                    Button("OK", role: .cancel) {}
+                }
+            } message: {
+                Text(durationEstimate.map { DurationEstimator.explanation(for: $0, healthConnected: healthService.authorizationState == .authorized) } ?? "")
             }
             .sheet(item: $editingPlan) { plan in
                 EditHikePlanView(plan: plan) { updated in
@@ -201,6 +223,73 @@ struct HikesView: View {
         let planID: UUID
         let isSaved: Bool
         let revision: Int
+    }
+
+    private struct DurationTaskKey: Hashable {
+        let planID: UUID
+        let isSaved: Bool
+        let hours: Int?
+        let isSettled: Bool
+    }
+
+    private var durationEstimate: DurationEstimate? {
+        DurationEstimator.estimate(
+            lengthKilometers: primaryPlan.lengthKilometers,
+            elevationGainMeters: primaryPlan.elevationGain,
+            pastHikes: healthService.pastHikes
+        )
+    }
+
+    /// Whether the user's Health history has been read, or there is none to wait for. Until then
+    /// the estimate would be the standard one only because the list is still empty, and saving that
+    /// would flip the stored value back and forth on every rebuild of the tab view.
+    private var isPaceSettled: Bool {
+        healthService.authorizationState != .authorized || healthService.pastHikesLoaded
+    }
+
+    private var storedDurationHours: Int? {
+        durationEstimate.map(DurationEstimator.storedHours(for:))
+    }
+
+    private var durationTile: (value: String, subtitle: String) {
+        guard let estimate = durationEstimate, let hours = storedDurationHours else {
+            if primaryPlan.durationHours > 0 { return ("\(primaryPlan.durationHours)", "hours on trail") }
+            switch (primaryPlan.lengthKilometers > 0, primaryPlan.elevationGain > 0) {
+            case (false, false): return ("--", "add length & gain")
+            case (false, true): return ("--", "add trail length")
+            default: return ("--", "add elevation gain")
+            }
+        }
+        // While Health is still loading, keep showing what was last saved rather than a number
+        // that is about to change.
+        if !isPaceSettled && primaryPlan.durationHours > 0 {
+            return ("\(primaryPlan.durationHours)", "hours on trail")
+        }
+        return ("\(hours)", estimate.isPersonalized ? "hours · your pace" : "hours · standard pace")
+    }
+
+    /// Keeps `HikePlan.durationHours` in step with the tile, since the packing list, training text,
+    /// assistant and Siri read it. Writes only when it differs, so the plan-changed rebuild this
+    /// triggers ends here.
+    private func saveDurationEstimate() {
+        guard isPrimaryPlanSaved, isPaceSettled, let hours = storedDurationHours,
+              var latest = HikeStore.loadPlans().first(where: { $0.id == primaryPlan.id }),
+              latest.durationHours != hours else {
+            return
+        }
+        latest.durationHours = hours
+        HikeStore.savePlan(latest)
+        plans = HikeStore.loadPlans()
+    }
+
+    /// Opens the Navigation tab, which shows where the user is against this hike's summit. That
+    /// needs location access, so ask now if it hasn't been asked yet instead of leaving the user to
+    /// find the button there.
+    private func openNavigation() {
+        if locationService.authorizationStatus == .notDetermined {
+            locationService.requestAuthorization()
+        }
+        onOpenNavigation()
     }
 
     /// The Length tile's caption: which route the number describes when it came from one.

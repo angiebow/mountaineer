@@ -49,6 +49,12 @@ final class HealthService: ObservableObject {
     /// Longest single walking/hiking workout in the last 90 days — used as a proxy for
     /// "longest continuous training walk to date" in the endurance readiness check.
     @Published private(set) var longestWalkDuration: TimeInterval?
+    /// The user's walking and hiking workouts from the last year that recorded both distance and
+    /// ascent (Apple Watch does), used to personalize `DurationEstimator`.
+    @Published private(set) var pastHikes: [PastHike] = []
+    /// False until the first read of `pastHikes` has finished, so an estimate isn't saved from an
+    /// empty list that only means "not loaded yet".
+    @Published private(set) var pastHikesLoaded = false
 
     enum AuthorizationState {
         case notRequested
@@ -150,6 +156,39 @@ final class HealthService: ObservableObject {
         )
 
         longestWalkDuration = await fetchLongestWalkDuration()
+        pastHikes = await fetchPastHikes()
+        pastHikesLoaded = true
+    }
+
+    private func fetchPastHikes(daysBack: Int = 365) async -> [PastHike] {
+        let start = Calendar.current.date(byAdding: .day, value: -daysBack, to: Date()) ?? Date()
+        let datePredicate = HKQuery.predicateForSamples(withStart: start, end: Date(), options: .strictStartDate)
+        let typePredicate = NSCompoundPredicate(orPredicateWithSubpredicates: [
+            HKQuery.predicateForWorkouts(with: .walking),
+            HKQuery.predicateForWorkouts(with: .hiking)
+        ])
+        let predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [datePredicate, typePredicate])
+
+        let workouts: [HKWorkout] = await withCheckedContinuation { continuation in
+            let query = HKSampleQuery(sampleType: workoutType, predicate: predicate, limit: HKObjectQueryNoLimit, sortDescriptors: nil) { _, samples, error in
+                if let error {
+                    print("[HealthService] past-hikes query error: \(error.localizedDescription)")
+                }
+                continuation.resume(returning: (samples as? [HKWorkout]) ?? [])
+            }
+            healthStore.execute(query)
+        }
+
+        // A workout without recorded distance or ascent can't be compared with Naismith's Rule,
+        // so it is left out rather than guessed at.
+        let distanceType = HKQuantityType(.distanceWalkingRunning)
+        return workouts.compactMap { workout in
+            guard let meters = workout.statistics(for: distanceType)?.sumQuantity()?.doubleValue(for: .meter()),
+                  let ascent = (workout.metadata?[HKMetadataKeyElevationAscended] as? HKQuantity)?.doubleValue(for: .meter()) else {
+                return nil
+            }
+            return PastHike(date: workout.startDate, durationHours: workout.duration / 3600, distanceKilometers: meters / 1000, ascentMeters: ascent)
+        }
     }
 
     private func fetchLongestWalkDuration(daysBack: Int = 90) async -> TimeInterval? {

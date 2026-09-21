@@ -12,6 +12,9 @@ struct HikeNavigationView: View {
     @State private var currentRegion: MKCoordinateRegion?
     @State private var plans: [HikePlan] = []
     @State private var selectedPlanID: UUID?
+    /// Whether the map has been framed around the user and the summit for the current hike, so later
+    /// location updates don't pull the camera back while the user is looking around.
+    @State private var hasFramedUser = false
 
     @State private var snapshots: [HikeSnapshot] = []
     @State private var isCapturingSnapshot = false
@@ -107,9 +110,13 @@ struct HikeNavigationView: View {
                 await geocodeDestinationIfNeeded()
                 snapshots = HikeSnapshotStore.snapshots(for: selectedPlan.id)
             }
+            .onChange(of: locationService.currentLocation) { _, _ in
+                frameUserAndSummit()
+            }
             .onChange(of: selectedPlanID) { _, _ in
                 destinationCoordinate = nil
                 currentRegion = nil
+                hasFramedUser = false
                 Task {
                     await geocodeDestinationIfNeeded()
                     snapshots = HikeSnapshotStore.snapshots(for: selectedPlan.id)
@@ -156,6 +163,11 @@ struct HikeNavigationView: View {
             }
 
             if let destinationCoordinate {
+                if let user = locationService.currentLocation {
+                    // As the crow flies; the trail, when there is one, is the solid line.
+                    MapPolyline(coordinates: [user.coordinate, destinationCoordinate])
+                        .stroke(.white.opacity(0.8), style: StrokeStyle(lineWidth: 2, dash: [6, 6]))
+                }
                 Marker(selectedPlan.name, systemImage: "mountain.2.fill", coordinate: destinationCoordinate)
                     .tint(Theme.accent)
             }
@@ -278,6 +290,7 @@ struct HikeNavigationView: View {
             destinationCoordinate = coordinate
             currentRegion = region
             cameraPosition = .region(region)
+            frameUserAndSummit()
             return
         }
 
@@ -290,8 +303,20 @@ struct HikeNavigationView: View {
             destinationCoordinate = coordinate
             currentRegion = region
             cameraPosition = .region(region)
+            frameUserAndSummit()
         } catch {
             print("[HikeNavigationView] geocoding error for '\(selectedPlan.location)': \(error.localizedDescription)")
+        }
+    }
+
+    /// Once both the user's position and the summit are known, shows the two together. Without a
+    /// location (not allowed yet, or no fix) the map stays on the summit.
+    private func frameUserAndSummit() {
+        guard !hasFramedUser, let user = locationService.currentLocation, let destinationCoordinate else { return }
+
+        hasFramedUser = true
+        withAnimation {
+            cameraPosition = .rect(MapFraming.rect(containing: user.coordinate, destinationCoordinate))
         }
     }
 
