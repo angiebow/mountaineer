@@ -7,6 +7,7 @@ struct TrainingView: View {
     @State private var recoveryHeartRateText = ""
     @State private var plans: [HikePlan] = []
     @State private var selectedPlanID: UUID?
+    @State private var isShowingMethods = false
 
     private var selectedPlan: HikePlan {
         plans.first { $0.id == selectedPlanID } ?? HikeStore.primaryPlan(in: plans) ?? plan
@@ -16,20 +17,13 @@ struct TrainingView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    HeroHeader(
-                        title: "Training Readiness",
-                        subtitle: "\(selectedPlan.difficulty) · \(selectedPlan.elevationGain) m gain",
-                        backgroundIcon: "figure.hiking"
-                    )
-
                     GlassStatBar(
                         value: daysUntilText,
                         label: "Days to Prepare",
                         icon: "calendar.badge.clock"
                     )
                     .padding(.horizontal, 20)
-                    .offset(y: -32)
-                    .padding(.bottom, -32)
+                    .padding(.top, 8)
 
                     if plans.count > 1 {
                         planPicker
@@ -58,9 +52,21 @@ struct TrainingView: View {
                         .padding(.horizontal, 20)
 
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("Readiness Checks")
-                            .font(.title3.weight(.semibold))
-                            .foregroundStyle(.white)
+                        HStack {
+                            Text("Readiness Checks")
+                                .font(.title3.weight(.semibold))
+                                .foregroundStyle(.white)
+
+                            Spacer()
+
+                            Button {
+                                isShowingMethods = true
+                            } label: {
+                                Label("How it works", systemImage: "info.circle")
+                                    .font(.subheadline)
+                            }
+                            .tint(Theme.accent)
+                        }
 
                         difficultyCard
                         cardioRecoveryCard
@@ -84,6 +90,19 @@ struct TrainingView: View {
             .screenBackground()
             .navigationTitle("Readiness")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        isShowingMethods = true
+                    } label: {
+                        Image(systemName: "info.circle")
+                    }
+                    .accessibilityLabel("How readiness is calculated")
+                }
+            }
+            .sheet(isPresented: $isShowingMethods) {
+                ReadinessMethodsView { isShowingMethods = false }
+            }
             .task {
                 plans = HikeStore.loadPlans()
                 if selectedPlanID == nil {

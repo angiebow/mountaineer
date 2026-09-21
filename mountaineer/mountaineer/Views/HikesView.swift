@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct HikesView: View {
     let plan: HikePlan
@@ -8,6 +9,10 @@ struct HikesView: View {
     @State private var editingPlan: HikePlan?
     @State private var pendingHike: PendingHike?
     @State private var isAddingHike = false
+    @State private var isShowingAssistant = false
+    @State private var heroImage: UIImage?
+    @State private var heroCredit: HikePhotoCredit?
+    @State private var photoRevision = 0
 
     @StateObject private var healthService: HealthService
     @StateObject private var locationService: LocationService
@@ -32,17 +37,20 @@ struct HikesView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if let pendingHike {
-                        pendingHikeCard(pendingHike)
-                            .padding(.horizontal, 20)
-                    }
-
-                    assistantSection
+                        PendingHikeCard(
+                            hike: pendingHike,
+                            onConfirm: { confirmPendingHike(pendingHike) },
+                            onCancel: { PendingHikeStore.clear() }
+                        )
                         .padding(.horizontal, 20)
+                    }
 
                     HeroHeader(
                         title: primaryPlan.name,
                         subtitle: "\(primaryPlan.location) · \(primaryPlan.formattedDate)",
-                        backgroundIcon: "mountain.2.fill"
+                        backgroundIcon: "mountain.2.fill",
+                        photo: heroImage,
+                        credit: heroCredit
                     )
 
                     GlassStatBar(
@@ -104,11 +112,23 @@ struct HikesView: View {
                 }
             }
             .screenBackground()
+            .contentMargins(.bottom, 72, for: .scrollContent)
+            .overlay(alignment: .bottomTrailing) {
+                assistantButton
+            }
             .navigationTitle("Hikes")
             .navigationBarTitleDisplayMode(.inline)
             .onAppear {
                 plans = HikeStore.loadPlans()
                 pendingHike = PendingHikeStore.load()
+            }
+            .task(id: PhotoTaskKey(planID: primaryPlan.id, isSaved: isPrimaryPlanSaved, revision: photoRevision)) {
+                refreshHeroPhoto()
+                // Only real, saved plans: the demo plan shown when there are none has a new id
+                // every launch and would trigger a fresh lookup each time.
+                guard isPrimaryPlanSaved else { return }
+                await HikePhotoService.ensureAutoPhoto(for: primaryPlan)
+                refreshHeroPhoto()
             }
             .task {
                 if healthService.authorizationState == .authorized {
@@ -132,6 +152,7 @@ struct HikesView: View {
                 EditHikePlanView(plan: plan) { updated in
                     HikeStore.savePlan(updated)
                     plans = HikeStore.loadPlans()
+                    photoRevision += 1
                 }
             }
             .sheet(isPresented: $isAddingHike) {
@@ -140,42 +161,37 @@ struct HikesView: View {
                     plans = HikeStore.loadPlans()
                 }
             }
+            .sheet(isPresented: $isShowingAssistant) {
+                AssistantChatView(
+                    assistant: assistant,
+                    draftText: $draftText,
+                    pendingHike: pendingHike,
+                    onConfirmPendingHike: { confirmPendingHike($0) },
+                    onCancelPendingHike: { PendingHikeStore.clear() },
+                    onClose: { isShowingAssistant = false }
+                )
+            }
         }
     }
 
-    /// The hard confirmation gate: the assistant's `scheduleHike` tool only ever stages
-    /// a hike here — this card, and the user's own tap, is what actually calls
-    /// `HikeStore.savePlan`. See `PendingHikeStore` for why.
-    private func pendingHikeCard(_ hike: PendingHike) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label("Confirm Hike", systemImage: "checkmark.seal")
-                .font(.headline)
-                .foregroundStyle(.white)
+    /// `ContentView` hands this view the real primary plan as its fallback, so the plan's id is
+    /// already right before `plans` has loaded. `isSaved` is in the key so the task re-runs once
+    /// it has; without it the id never changes and the photo lookup silently never starts.
+    private struct PhotoTaskKey: Hashable {
+        let planID: UUID
+        let isSaved: Bool
+        let revision: Int
+    }
 
-            Text("\(hike.mountainName) in \(hike.region) on \(hike.formattedDate)")
-                .font(.subheadline)
-                .foregroundStyle(Theme.textSecondary)
+    private var isPrimaryPlanSaved: Bool {
+        plans.contains { $0.id == primaryPlan.id }
+    }
 
-            HStack(spacing: 12) {
-                Button {
-                    confirmPendingHike(hike)
-                } label: {
-                    Label("Confirm", systemImage: "checkmark")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(Theme.accent)
-
-                Button(role: .cancel) {
-                    PendingHikeStore.clear()
-                } label: {
-                    Text("Cancel")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-            }
-        }
-        .darkCardStyle(cornerRadius: Theme.cornerRadiusMedium)
+    /// Decoded once here rather than in `body`, which re-runs on every state change.
+    private func refreshHeroPhoto() {
+        let photo = HikePhotoStore.heroPhoto(for: primaryPlan.id)
+        heroImage = photo.flatMap { UIImage(data: $0.imageData) }
+        heroCredit = photo?.credit
     }
 
     private func confirmPendingHike(_ hike: PendingHike) {
@@ -200,77 +216,30 @@ struct HikesView: View {
         PendingHikeStore.clear()
     }
 
-    private var assistantSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label("Assistant", systemImage: "sparkles")
-                .font(.headline)
-                .foregroundStyle(.white)
-
-            if let reason = assistant.unavailableReason {
-                Text(reason)
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.textSecondary)
-            } else {
-                if assistant.messages.isEmpty {
-                    Text("Try: \"Schedule a hike to Merbabu next Friday\", \"Am I ready for my next hike?\", or \"What should I pack?\"")
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.textSecondary)
-                } else {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach(assistant.messages) { message in
-                            assistantBubble(message)
-                        }
-                    }
-                }
-
+    /// Opens the assistant chat. Shows a spinner while a reply is still being generated, so a
+    /// response that lands after the sheet was closed isn't invisible.
+    private var assistantButton: some View {
+        Button {
+            isShowingAssistant = true
+        } label: {
+            Group {
                 if assistant.isResponding {
-                    HStack(spacing: 8) {
-                        ProgressView()
-                        Text("Thinking…")
-                            .font(.caption)
-                            .foregroundStyle(Theme.textSecondary)
-                    }
+                    ProgressView().tint(.white)
+                } else {
+                    Image(systemName: "sparkles")
                 }
-
-                assistantComposer
             }
+            .font(.title2.weight(.semibold))
+            .foregroundStyle(.white)
+            .frame(width: 56, height: 56)
+            .background(Theme.accent, in: Circle())
+            // The ring keeps it visible where it floats over the accent-coloured stat tiles.
+            .overlay(Circle().strokeBorder(.white.opacity(0.7), lineWidth: 1.5))
+            .shadow(color: .black.opacity(0.35), radius: 8, y: 4)
         }
-        .darkCardStyle(cornerRadius: Theme.cornerRadiusMedium)
-    }
-
-    private func assistantBubble(_ message: AssistantMessage) -> some View {
-        HStack {
-            if message.isFromUser { Spacer(minLength: 40) }
-
-            Text(message.text)
-                .font(.subheadline)
-                .foregroundStyle(.white)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(message.isFromUser ? Theme.accent : Theme.cardBackgroundElevated)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-
-            if !message.isFromUser { Spacer(minLength: 40) }
-        }
-    }
-
-    private var assistantComposer: some View {
-        HStack(spacing: 10) {
-            TextField("Ask the assistant...", text: $draftText, axis: .vertical)
-                .textFieldStyle(.roundedBorder)
-                .lineLimit(1...4)
-
-            Button {
-                let text = draftText
-                draftText = ""
-                Task { await assistant.send(text) }
-            } label: {
-                Image(systemName: "arrow.up.circle.fill")
-                    .font(.title2)
-                    .foregroundStyle(Theme.accent)
-            }
-            .disabled(draftText.trimmingCharacters(in: .whitespaces).isEmpty || assistant.isResponding)
-        }
+        .accessibilityLabel("Ask the assistant")
+        .padding(.trailing, 20)
+        .padding(.bottom, 12)
     }
 
     private var daysUntilText: String {

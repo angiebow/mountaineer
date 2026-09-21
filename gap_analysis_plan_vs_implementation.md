@@ -386,3 +386,62 @@ flow on a device.
 - Not changed: the Navigation tab's "ETA to Destination" tile still divides straight-line
   distance by 3.5 km/h. It's a live on-trail readout rather than an answer about a distant hike,
   but it has the same flaw when the user is far from the summit.
+
+## Point 14 — Hikes/Readiness/Inventory UI changes (requested)
+
+- **Assistant is a floating button on the Hikes tab.** The full-width assistant card at the top
+  (Hikes tab) is replaced by a round button at the bottom right that opens the conversation as a
+  half/full-height sheet (`AssistantChatView`); the button shows a spinner while a reply is being
+  generated, so an answer that lands after the sheet is closed isn't invisible. The conversation and
+  the half-typed draft are kept when the sheet is closed and reopened. Because the sheet would
+  otherwise cover the "Confirm Hike" card that actually saves an assistant-staged hike, that card
+  was extracted into `PendingHikeCard` and is shown both on the Hikes tab and inside the sheet;
+  confirming is still a native button the model can't trigger.
+- **Hero header removed from the Readiness and Inventory tabs** (kept on Hikes and Navigation). Their
+  stat bars were positioned with a negative offset to overlap the hero, so that offset went too. The
+  hero subtitles (difficulty and elevation gain on Readiness; hours and gain on Inventory) are no
+  longer shown at the top of those tabs.
+- **Readiness explainer.** An info button in the Readiness navigation bar, plus a "How it works" link
+  at the Readiness Checks heading (which is below the fold), opens `ReadinessMethodsView`: one short
+  card per method (SoCalHiker difficulty score and energy miles; the heart-rate-recovery step test;
+  Naismith's Rule against the longest walk in Apple Health) with its thresholds, and a
+  guidance-not-medical-advice note. Later trimmed at the user's request: the intro paragraph (which
+  also said the three checks aren't combined into one score) was removed and each card cut to two
+  short lines. The quoted numbers mirror `ReadinessCalculator` and must be changed together.
+- Checked on the simulator (screenshots); not exercised by tapping, and the assistant itself needs a
+  device with Apple Intelligence. Noticed, not changed: the Difficulty stat tile wraps a long value
+  mid-word ("Moderat / e").
+
+## Point 15 — real mountain photos on the Hikes tab
+
+- The Hikes header can now show a real picture of the mountain. Priority: the user's own photo, then
+  a Wikipedia article's lead photo, then a satellite image of the summit, then the old icon.
+- **Wikipedia** (`HikePhotoService`): finds the article near the summit whose name *equals* the
+  mountain's (or a known alias, e.g. "Hallasan" for "Halla Mountain"), requires a permissive licence
+  (CC0, public domain, CC BY, CC BY-SA; NonCommercial and NoDerivatives rejected because the header
+  crops and darkens the photo), and shows "Photo: author · licence" linking to the file page.
+  Measured beforehand: an article with a lead photo exists for 55/60 curated peaks (91%) and 0/30
+  obscure peaks; photos geotagged near a summit on Commons were not used, since they are often of
+  something else (Rinjani near "Gunung Kondo", birds near "Tubu Halin"). Missing for the curated set:
+  Prau, Andong, Latimojong, Sibayak, Yotei. Wikipedia throttles bursts (HTTP 429 seen), so it is one
+  lookup per hike.
+- **Satellite fallback:** `MKMapSnapshotter` with imagery configuration, downscaled to ~300 KB and
+  captioned "Imagery © Apple Maps" (the snapshot also carries the Apple Maps mark in a corner, but the
+  header crops it). Apple's attribution rules for snapshot imagery were not verified.
+- **User photo:** `PhotosPicker` in Edit Hike (no photo-library permission needed), staged until Save,
+  downscaled to 1600 px. Photo state lives in `HikePhotoStore` files, not on `HikePlan`, so a background
+  fetch and the edit sheet's whole-plan Save can't overwrite each other and the widget is unaffected.
+- **Bugs found by running it end to end (unit tests and a service-level probe had both passed):**
+  (1) the photo task's key didn't change when saved plans loaded, so the lookup never started;
+  (2) `ContentView` rebuilds the whole tab view on every scene activation and plan change, which
+  cancelled the lookup 35 ms after it began, and the "already in flight" guard then blocked the
+  rebuilt view from retrying. A lookup is now its own task that later callers join. Neither has a
+  unit test (they need the view lifecycle); they were verified by launching the app and seeing photos
+  appear unaided.
+- Verified on the simulator: a Wikipedia photo (Merbabu) fetched with no seeding, the satellite fallback
+  (Andong), and a user photo overriding a downloaded one with the credit dropped. 20 new tests (67 total).
+- **Not verified:** the photo picker itself (can't be driven from the CLI), and behaviour offline.
+- **Known limits:** obscure peaks get the top-down satellite image rather than a photo; the first view
+  of a hike needs network, then the image is cached on disk. CC BY-SA credit is shown and linked;
+  ShareAlike applies to adaptations, and cropping/darkening for display is a grey area to be comfortable
+  with. Photos are not on the widget, the Navigation tab or "Other journeys" rows.

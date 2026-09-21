@@ -1,9 +1,14 @@
 import SwiftUI
+import UIKit
 
 struct HeroHeader: View {
     let title: String
     let subtitle: String
     let backgroundIcon: String
+    /// A real picture of the mountain; when nil the header keeps its gradient and icon.
+    var photo: UIImage? = nil
+    /// Who to credit for `photo`, shown as a small caption (a link when it has a URL).
+    var credit: HikePhotoCredit? = nil
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
@@ -13,10 +18,23 @@ struct HeroHeader: View {
                 endPoint: .bottomTrailing
             )
 
-            Image(systemName: backgroundIcon)
-                .font(.system(size: 170))
-                .foregroundStyle(.white.opacity(0.06))
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+            if let photo {
+                Color.clear
+                    .overlay { Image(uiImage: photo).resizable().scaledToFill() }
+                    .clipped()
+
+                // Keeps the title readable over bright skies and snow.
+                LinearGradient(
+                    colors: [.black.opacity(0.05), .black.opacity(0.7)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            } else {
+                Image(systemName: backgroundIcon)
+                    .font(.system(size: 170))
+                    .foregroundStyle(.white.opacity(0.06))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+            }
 
             VStack(alignment: .leading, spacing: 6) {
                 Text(title)
@@ -32,7 +50,30 @@ struct HeroHeader: View {
             .padding(.bottom, 36)
         }
         .frame(height: 300)
+        .overlay(alignment: .topTrailing) {
+            if photo != nil, let credit {
+                creditCaption(credit)
+                    .padding(12)
+            }
+        }
         .clipShape(RoundedRectangle(cornerRadius: Theme.cornerRadiusLarge, style: .continuous))
+    }
+
+    @ViewBuilder
+    private func creditCaption(_ credit: HikePhotoCredit) -> some View {
+        let caption = Text(credit.text)
+            .font(.caption2)
+            .foregroundStyle(.white.opacity(0.9))
+            .lineLimit(1)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(.black.opacity(0.45), in: Capsule())
+
+        if let url = credit.url {
+            Link(destination: url) { caption }
+        } else {
+            caption
+        }
     }
 }
 

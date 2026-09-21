@@ -18,20 +18,13 @@ struct InventoryView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    HeroHeader(
-                        title: "Packing Checklist",
-                        subtitle: "\(selectedPlan.durationHours)h hike · \(selectedPlan.elevationGain) m gain",
-                        backgroundIcon: "backpack.fill"
-                    )
-
                     GlassStatBar(
                         value: "\(Int(checklistService.completionPercentage() * 100))%",
                         label: "Packed",
                         icon: "checkmark.seal.fill"
                     )
                     .padding(.horizontal, 20)
-                    .offset(y: -32)
-                    .padding(.bottom, -32)
+                    .padding(.top, 8)
 
                     if plans.count > 1 {
                         planPicker

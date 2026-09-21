@@ -1,5 +1,6 @@
 import SwiftUI
 import CoreLocation
+import PhotosUI
 
 struct EditHikePlanView: View {
     @Environment(\.dismiss) private var dismiss
@@ -17,6 +18,13 @@ struct EditHikePlanView: View {
     @State private var routeCandidates: [TrailRoute] = []
     @State private var isFetchingElevation = false
 
+    // The user's own photo is staged here and only written when Save is tapped.
+    @State private var pickerItem: PhotosPickerItem?
+    @State private var userPhotoData: Data?
+    @State private var previewImage: UIImage?
+    private let originalUserPhotoData: Data?
+    private let downloadedPhoto: HikeHeroPhoto?
+
     let onSave: (HikePlan) -> Void
 
     init(plan: HikePlan, onSave: @escaping (HikePlan) -> Void) {
@@ -27,6 +35,16 @@ struct EditHikePlanView: View {
         _latitudeText = State(initialValue: plan.latitude.map { String($0) } ?? "")
         _longitudeText = State(initialValue: plan.longitude.map { String($0) } ?? "")
         _fetchedRouteCoordinates = State(initialValue: plan.routeCoordinates)
+        let existingUserPhoto = HikePhotoStore.userPhotoData(for: plan.id)
+        originalUserPhotoData = existingUserPhoto
+        _userPhotoData = State(initialValue: existingUserPhoto)
+
+        let downloaded = HikePhotoStore.autoRecord(for: plan.id).flatMap { record in
+            HikePhotoStore.autoPhotoData(for: plan.id).map { HikeHeroPhoto(imageData: $0, credit: record.credit, isUserPhoto: false) }
+        }
+        downloadedPhoto = downloaded
+        _previewImage = State(initialValue: (existingUserPhoto ?? downloaded?.imageData).flatMap { UIImage(data: $0) })
+
         self.onSave = onSave
     }
 
@@ -36,6 +54,7 @@ struct EditHikePlanView: View {
                 Section("Mountain Name") {
                     TextField("Mountain name", text: $plan.name)
                 }
+                photoSection
                 Section("Height") {
                     TextField("Meters above sea level", text: $heightText)
                         .keyboardType(.numberPad)
@@ -98,6 +117,16 @@ struct EditHikePlanView: View {
                         .disabled(plan.name.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
+            .onChange(of: pickerItem) { _, item in
+                guard let item else { return }
+                Task {
+                    if let data = try? await item.loadTransferable(type: Data.self),
+                       let jpeg = HikePhotoService.normalizedJPEG(from: data) {
+                        userPhotoData = jpeg
+                        previewImage = UIImage(data: jpeg)
+                    }
+                }
+            }
             .confirmationDialog(
                 "Choose a Trail Route",
                 isPresented: routeCandidatesBinding,
@@ -111,6 +140,45 @@ struct EditHikePlanView: View {
                 Button("Cancel", role: .cancel) { routeCandidates = [] }
             }
         }
+    }
+
+    private var photoSection: some View {
+        Section("Photo") {
+            if let previewImage {
+                Image(uiImage: previewImage)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(height: 140)
+                    .frame(maxWidth: .infinity)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+
+            Text(photoSourceText)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            PhotosPicker(selection: $pickerItem, matching: .images) {
+                Label("Choose your own photo", systemImage: "photo")
+            }
+
+            if userPhotoData != nil {
+                Button("Remove my photo", role: .destructive) {
+                    userPhotoData = nil
+                    pickerItem = nil
+                    previewImage = downloadedPhoto.flatMap { UIImage(data: $0.imageData) }
+                }
+            }
+        }
+    }
+
+    private var photoSourceText: String {
+        if userPhotoData != nil {
+            return "Your photo. It replaces any downloaded one."
+        }
+        if let credit = downloadedPhoto?.credit {
+            return credit.text
+        }
+        return "No photo yet. One is downloaded automatically when the hike is shown, if a good one exists."
     }
 
     private var routeCandidatesBinding: Binding<Bool> {
@@ -202,6 +270,13 @@ struct EditHikePlanView: View {
         updated.latitude = Double(latitudeText)
         updated.longitude = Double(longitudeText)
         updated.routeCoordinates = fetchedRouteCoordinates
+        if userPhotoData != originalUserPhotoData {
+            if let userPhotoData {
+                HikePhotoStore.saveUserPhoto(userPhotoData, for: plan.id)
+            } else {
+                HikePhotoStore.removeUserPhoto(for: plan.id)
+            }
+        }
         onSave(updated)
         dismiss()
     }
