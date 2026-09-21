@@ -445,3 +445,90 @@ flow on a device.
   of a hike needs network, then the image is cached on disk. CC BY-SA credit is shown and linked;
   ShareAlike applies to adaptations, and cropping/darkening for display is a grey area to be comfortable
   with. Photos are not on the widget, the Navigation tab or "Other journeys" rows.
+
+## Point 16 — Difficulty tile uses the calculation
+
+- **Bug:** the Readiness tab's Difficulty tile displayed `HikePlan.difficulty`, a stored text field that
+  is "To be assessed" for every hike created in the app (assistant confirm, Add a New Hike, the Siri
+  intent), while the Trail Difficulty card below it showed the calculated result. They could disagree on
+  one screen (tile "Moderate", card "210 Very Strenuous"), and long labels wrapped mid-word in the tile
+  ("Moderat / e").
+- **Fix:** `ReadinessCalculator.difficultySummary` gives the tile the same label and score the card shows
+  (or "--" with "add length & gain" / "add trail length" / "add elevation gain" for what's missing).
+  `StatTile` now shrinks long values to fit instead of breaking words and makes paired tiles the same
+  height; a first version added a `Spacer` that made every tile on the Hikes, Inventory and Navigation
+  tabs ~24 pt taller, so the bottom row is pinned by the value text absorbing spare height instead.
+  Checked on the simulator across "Very Strenuous", "Moderately Strenuous" (longest), "Moderate", and the
+  missing-data state; Hikes, Inventory and Navigation tiles measured back at their original height.
+  3 new tests (70 total), including one that pins tile and card to each other.
+- **Left as it was:** `HikePlan.difficulty` is still stored and still written as "To be assessed", but
+  nothing displays it any more. Removing it means changing the saved-plan format that the widget also
+  reads, so it was left alone.
+- **Found, not changed (the user chose to fix only the tile):**
+  1. *The scale runs out at 200.* Bands are the Shenandoah/SoCalHiker ones with an open top band, so real
+     mountains all read "Very Strenuous": Andong ~72 (Moderate), Merbabu 210, Semeru 412, Rinjani via
+     Senaru 552. Finer labels above 200 would be our own, not from the source.
+  2. *One-way vs round trip.* The formula expects the whole distance walked. Route lengths are effectively
+     one-way while elevation gain is the single climb, so treating length as a round trip would raise
+     every score ~41% (Andong 72 -> 102, Moderate -> Moderately Strenuous). It needs a per-hike choice.
+
+## Point 17 — trail length and elevation gain are fetched automatically
+
+- Until now a hike's Length showed "--" until the user opened Edit Hike and tapped "Fetch from
+  OpenStreetMap". Now the Hikes tab fills in the length itself: the **shortest OpenStreetMap route that
+  reaches the summit** (within 1 km), then the **elevation gain** along it. The route name is kept
+  (`HikePlan.routeName`, a new optional field; older saved plans still load) and shown on the Length tile
+  ("5.8 / km via Grenden BC"). Tapping the tile's arrow opens `RouteChooserView` to switch to another route;
+  choosing one replaces the length and recomputes the gain.
+- "Reaches the summit" is a hard requirement for the automatic choice, not a tie-break: the search covers a
+  radius, so Merbabu's results include Andong's 3.2 km route, which is shorter than any Merbabu route but is
+  9.8 km from Merbabu's summit. If no route reaches the summit nothing is filled in.
+- Safety rules (all unit-tested): a length or elevation gain the user typed is never overwritten by the
+  automatic fetch; a completed "no route" answer is trusted for 30 days, a failed lookup is retried after
+  10 minutes, a failed elevation lookup after an hour, a resolved one never (`TrailFetchStore`). Editing the
+  length by hand in Edit Hike clears the route name, since the number no longer describes that route.
+- Built the way `HikePhotoService` was after its bug: the lookup is its own task that later callers join,
+  because `ContentView` rebuilds the tabs on every scene activation and plan change, which cancels anything
+  tied to the view that started it.
+- **Verified on the simulator** (fresh hike with length 0, gain 0, no route, launched with no hooks): about
+  15 s later the plan held 5.8 km, 1564 m gain, "Gunung Merbabu (Grenden BC)" and 606 route points, and the
+  tile read "5.8 / km via Grenden BC". The switch path was run through the same code the rows call:
+  Thekelan BC, 6.1 km, 1494 m, 746 points. The chooser's layout was rendered with Merbabu's real route list
+  injected (shortest first, checkmark on the current route, the far Merapi route excluded).
+- **Not verified:** tapping the arrow or a row (can't be driven from the CLI); the chooser loading its list
+  over the live network (two attempts were hidden behind the simulator's iCloud alert or not loaded within
+  ~11 s, so it may be slow or be cancelled by a tab rebuild); behaviour offline.
+- **Caveat with the chosen rule:** "shortest" can be a trailhead that few people use, and elevation gain differs
+  by trailhead (Grenden 1564 m against Selo 1275 m), so it moves the difficulty score too. That is why the
+  route is named on the tile and switchable.
+
+## Point 18 — "Couldn't reach OpenStreetMap" in the route chooser
+
+- **Report:** the route chooser (Point 17) showed "Couldn't reach OpenStreetMap. Try again in a moment."
+- **Two causes, both found in the simulator log** (every Overpass failure used to collapse into that one
+  message with nothing logged, so `TrailRouteService` now logs the real cause under its own category):
+  1. *Cancellation.* The chooser's lookup was tied to its own task, and `ContentView` rebuilds the tab
+     view on every scene activation and plan change, so the request was cancelled (`NSURLErrorCancelled`,
+     -999) a moment after it started. The same lifecycle problem already fixed for photos and the
+     automatic fetch, missed here.
+  2. *Overpass timing out.* The first attempt returned HTTP 504 (its own 25 s timeout) and a retry then
+     succeeded; the whole lookup took 30 s. With one attempt and no retry that was a failure.
+- **Fixes:**
+  - The search is its own task shared by the chooser and the automatic fetch (`routeCandidates`), so a
+    cancelled caller no longer kills it, a second caller joins it, and the chooser never fires a second
+    concurrent Overpass request.
+  - Throttled or overloaded answers (HTTP 429/502/503/504, timeouts) are retried twice, after 3 s and 8 s.
+  - The last good route list is kept on disk (`TrailRouteCacheStore`, keyed to the summit coordinates,
+    30 days), so reopening the chooser after a relaunch is instant and works offline.
+  - Messages say what happened (offline / OpenStreetMap busy / no route / couldn't reach) and the failure
+    state has a "Try again" button instead of being a dead end. A view being torn down is no longer
+    reported as a failure.
+- **Verified in the simulator:** a lookup whose first caller is cancelled 50 ms in still delivers all
+  10 routes to the second caller; 1 Overpass query; a third caller is served from memory; in a fresh
+  process the same call took 0.0 s with 0 queries, from a 209 KB cache file. 10 new tests (97 total),
+  including the previously untested Overpass response parsing and the status classification.
+- **Not verified:** the sheet itself against the live network. The "open the sheet at launch" test hook is
+  unreliable (the app rebuilds itself right after launch and SwiftUI doesn't always re-present a sheet that
+  starts open), so the lookup was tested directly instead. Not exercised: the offline and busy messages, and
+  tapping "Try again". If it still fails on a device, the log line under category `TrailRouteService`
+  (Xcode console, or Console.app) now says why.

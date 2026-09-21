@@ -33,8 +33,8 @@ struct TrainingView: View {
                     HStack(spacing: 12) {
                         StatTile(
                             title: "Difficulty",
-                            value: selectedPlan.difficulty,
-                            subtitle: "trail rating",
+                            value: difficultySummary.label,
+                            subtitle: difficultySummary.detail,
                             icon: "flag.fill",
                             tint: Theme.accent
                         )
@@ -113,6 +113,10 @@ struct TrainingView: View {
                 }
             }
         }
+    }
+
+    private var difficultySummary: (label: String, detail: String) {
+        ReadinessCalculator.difficultySummary(distanceKilometers: selectedPlan.lengthKilometers, elevationGainMeters: selectedPlan.elevationGain)
     }
 
     private var planPicker: some View {

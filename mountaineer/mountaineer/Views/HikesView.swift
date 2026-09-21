@@ -13,6 +13,8 @@ struct HikesView: View {
     @State private var heroImage: UIImage?
     @State private var heroCredit: HikePhotoCredit?
     @State private var photoRevision = 0
+    @State private var isFetchingTrail = false
+    @State private var isChoosingRoute = false
 
     @StateObject private var healthService: HealthService
     @StateObject private var locationService: LocationService
@@ -73,9 +75,10 @@ struct HikesView: View {
                         StatTile(
                             title: "Length",
                             value: primaryPlan.lengthKilometers > 0 ? String(format: "%.1f", primaryPlan.lengthKilometers) : "--",
-                            subtitle: "km trail",
+                            subtitle: lengthSubtitle,
                             icon: "point.topleft.down.curvedto.point.bottomright.up",
-                            tint: Theme.cardBackgroundElevated
+                            tint: Theme.cardBackgroundElevated,
+                            onTap: { isChoosingRoute = true }
                         )
                     }
                     .padding(.horizontal, 20)
@@ -122,13 +125,20 @@ struct HikesView: View {
                 plans = HikeStore.loadPlans()
                 pendingHike = PendingHikeStore.load()
             }
-            .task(id: PhotoTaskKey(planID: primaryPlan.id, isSaved: isPrimaryPlanSaved, revision: photoRevision)) {
+            .task(id: LookupTaskKey(planID: primaryPlan.id, isSaved: isPrimaryPlanSaved, revision: photoRevision)) {
                 refreshHeroPhoto()
                 // Only real, saved plans: the demo plan shown when there are none has a new id
                 // every launch and would trigger a fresh lookup each time.
                 guard isPrimaryPlanSaved else { return }
                 await HikePhotoService.ensureAutoPhoto(for: primaryPlan)
                 refreshHeroPhoto()
+            }
+            .task(id: LookupTaskKey(planID: primaryPlan.id, isSaved: isPrimaryPlanSaved, revision: photoRevision)) {
+                guard isPrimaryPlanSaved else { return }
+                isFetchingTrail = TrailDataService.hasWork(for: primaryPlan.id)
+                await TrailDataService.ensureTrailData(for: primaryPlan.id)
+                isFetchingTrail = false
+                plans = HikeStore.loadPlans()
             }
             .task {
                 if healthService.authorizationState == .authorized {
@@ -161,6 +171,16 @@ struct HikesView: View {
                     plans = HikeStore.loadPlans()
                 }
             }
+            .sheet(isPresented: $isChoosingRoute) {
+                RouteChooserView(
+                    plan: primaryPlan,
+                    onChosen: {
+                        plans = HikeStore.loadPlans()
+                        isChoosingRoute = false
+                    },
+                    onClose: { isChoosingRoute = false }
+                )
+            }
             .sheet(isPresented: $isShowingAssistant) {
                 AssistantChatView(
                     assistant: assistant,
@@ -177,10 +197,19 @@ struct HikesView: View {
     /// `ContentView` hands this view the real primary plan as its fallback, so the plan's id is
     /// already right before `plans` has loaded. `isSaved` is in the key so the task re-runs once
     /// it has; without it the id never changes and the photo lookup silently never starts.
-    private struct PhotoTaskKey: Hashable {
+    private struct LookupTaskKey: Hashable {
         let planID: UUID
         let isSaved: Bool
         let revision: Int
+    }
+
+    /// The Length tile's caption: which route the number describes when it came from one.
+    private var lengthSubtitle: String {
+        if primaryPlan.lengthKilometers == 0 && isFetchingTrail { return "finding trail…" }
+        if let name = primaryPlan.routeName, let short = TrailDataService.shortName(forRouteNamed: name) {
+            return "km via \(short)"
+        }
+        return "km trail"
     }
 
     private var isPrimaryPlanSaved: Bool {

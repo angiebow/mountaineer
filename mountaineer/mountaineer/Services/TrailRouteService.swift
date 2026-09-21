@@ -1,8 +1,9 @@
 import Foundation
 import CoreLocation
+import OSLog
 
 /// A real hiking route near a summit, resolved from OpenStreetMap via the Overpass API.
-struct TrailRoute: Identifiable {
+struct TrailRoute: Identifiable, Codable, Equatable {
     /// The OSM relation id — unique, unlike `name` (two relations can share one).
     let id: Int
     let name: String
@@ -20,10 +21,13 @@ extension RouteCoordinate {
     }
 }
 
-enum TrailRouteError: Error {
-    /// Overpass couldn't be reached or answered badly — often transient, since the public
-    /// instance throttles bursts of requests.
+enum TrailRouteError: Error, Equatable {
+    /// Overpass couldn't be reached or answered badly.
     case requestFailed
+    /// Overpass is throttling or overloaded (HTTP 429/502/503/504) and stayed that way after retries.
+    case busy
+    /// The device has no connection.
+    case offline
     /// Overpass answered fine and has no hiking route near this summit.
     case noRouteFound
 }
@@ -32,9 +36,11 @@ enum TrailRouteError: Error {
 /// hand-typed trail length with a computed one and giving `HikeNavigationView` an
 /// actual polyline to draw instead of two disconnected markers.
 ///
-/// One query, no retries or caching beyond what the caller persists onto `HikePlan`.
+/// One query per call. A throttled or overloaded answer (the public instance does this to bursts of
+/// requests) is retried twice after a pause; anything else fails at once. Callers decide about caching.
 enum TrailRouteService {
     private static let endpoint = URL(string: "https://overpass-api.de/api/interpreter")!
+    private static let logger = Logger(subsystem: "com.angiebow.tldw.mountaineer", category: "TrailRouteService")
     private static let searchRadiusMeters = 15_000
 
     /// Looks up named hiking routes (OSM `route=hiking` relations) with any part within
@@ -56,27 +62,64 @@ enum TrailRouteService {
         }
         request.httpBody = "data=\(encodedQuery)".data(using: .utf8)
 
-        let data: Data
-        let response: URLResponse
-        do {
-            (data, response) = try await URLSession.shared.data(for: request)
-        } catch {
-            throw TrailRouteError.requestFailed
-        }
+        var lastFailure = TrailRouteError.requestFailed
+        for (attempt, pause) in ([0] + retryPausesSeconds).enumerated() {
+            if pause > 0 { try? await Task.sleep(nanoseconds: UInt64(pause) * 1_000_000_000) }
 
-        guard let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == 200 else {
-            throw TrailRouteError.requestFailed
-        }
+            do {
+                logger.notice("Overpass query, attempt \(attempt + 1)")
+                let (data, response) = try await URLSession.shared.data(for: request)
+                let status = (response as? HTTPURLResponse)?.statusCode ?? -1
 
+                if let problem = problem(forStatus: status) {
+                    logger.error("Overpass answered HTTP \(status)")
+                    lastFailure = problem
+                    if problem == .busy { continue }
+                    throw problem
+                }
+                return try routes(from: data, summit: coordinate)
+            } catch let error as TrailRouteError {
+                throw error
+            } catch {
+                // Every failure reaches the user as a short message, so record which one it was.
+                logger.error("Overpass request failed: \(error.localizedDescription) (code \((error as NSError).code))")
+                if isOffline(error) { throw TrailRouteError.offline }
+                if (error as? URLError)?.code == .timedOut { lastFailure = .busy; continue }
+                throw TrailRouteError.requestFailed
+            }
+        }
+        throw lastFailure
+    }
+
+    /// Seconds to wait before each retry of a throttled or timed-out request.
+    private static let retryPausesSeconds = [3, 8]
+
+    /// nil for success; `.busy` for the statuses Overpass uses when it is throttling or overloaded.
+    static func problem(forStatus status: Int) -> TrailRouteError? {
+        switch status {
+        case 200: return nil
+        case 429, 502, 503, 504: return .busy
+        default: return .requestFailed
+        }
+    }
+
+    private static func isOffline(_ error: Error) -> Bool {
+        guard let code = (error as? URLError)?.code else { return false }
+        return [.notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .internationalRoamingOff].contains(code)
+    }
+
+    /// Turns an Overpass response body into routes, closest to the summit first.
+    static func routes(from data: Data, summit: CLLocationCoordinate2D) throws -> [TrailRoute] {
         let decoded: OverpassResponse
         do {
             decoded = try JSONDecoder().decode(OverpassResponse.self, from: data)
         } catch {
+            logger.error("Overpass response could not be decoded: \(error.localizedDescription)")
             throw TrailRouteError.requestFailed
         }
 
         let routes = decoded.elements
-            .compactMap { route(from: $0, summit: coordinate) }
+            .compactMap { route(from: $0, summit: summit) }
             .sorted { $0.distanceFromSummitMeters < $1.distanceFromSummitMeters }
         guard !routes.isEmpty else { throw TrailRouteError.noRouteFound }
         return routes

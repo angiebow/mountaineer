@@ -28,11 +28,19 @@ struct StatTile: View {
             Text(value)
                 .font(.system(size: 32, weight: .bold, design: .rounded))
                 .foregroundStyle(.white)
+                // A long word ("Moderately", "Strenuous") shrinks to fit instead of breaking mid-word.
+                .lineLimit(2)
+                .minimumScaleFactor(0.6)
+                // Absorbs spare height when a neighbouring tile is taller, which pins the subtitle
+                // row to the bottom. A Spacer would do the same but adds a gap in every tile.
+                .frame(maxHeight: .infinity, alignment: .topLeading)
 
             HStack {
                 Text(subtitle)
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.75))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
 
                 Spacer()
 
@@ -49,7 +57,7 @@ struct StatTile: View {
             }
         }
         .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(tint)
         .clipShape(RoundedRectangle(cornerRadius: Theme.cornerRadiusMedium, style: .continuous))
     }

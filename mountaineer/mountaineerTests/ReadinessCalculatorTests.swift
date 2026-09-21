@@ -44,6 +44,31 @@ struct ReadinessCalculatorTests {
         #expect(result.label == "Easiest")
     }
 
+    // MARK: - Difficulty tile
+
+    @Test func theTileShowsTheCalculatedLabelAndScore() {
+        let summary = ReadinessCalculator.difficultySummary(distanceKilometers: 10, elevationGainMeters: 1000)
+
+        #expect(summary.label == "Very Strenuous")
+        #expect(summary.detail == "score 202")
+    }
+
+    @Test func theTileAndTheCardBelowItAlwaysAgree() throws {
+        for (km, gain) in [(3.0, 100), (5.0, 600), (8.5, 1275), (20.8, 1999)] {
+            let card = try #require(ReadinessCalculator.difficulty(distanceKilometers: km, elevationGainMeters: gain))
+            let tile = ReadinessCalculator.difficultySummary(distanceKilometers: km, elevationGainMeters: gain)
+
+            #expect(tile.label == card.label)
+            #expect(tile.detail == "score \(String(format: "%.0f", card.rating))")
+        }
+    }
+
+    @Test func theTileSaysWhatIsMissingInsteadOfGuessing() {
+        #expect(ReadinessCalculator.difficultySummary(distanceKilometers: 0, elevationGainMeters: 0) == ("--", "add length & gain"))
+        #expect(ReadinessCalculator.difficultySummary(distanceKilometers: 0, elevationGainMeters: 500) == ("--", "add trail length"))
+        #expect(ReadinessCalculator.difficultySummary(distanceKilometers: 8, elevationGainMeters: 0) == ("--", "add elevation gain"))
+    }
+
     // MARK: - Endurance
 
     @Test func naismithAllowsAnHourPerThreeMilesAndPerTwoThousandFeet() throws {

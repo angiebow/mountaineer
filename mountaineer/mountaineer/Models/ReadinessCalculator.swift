@@ -29,6 +29,22 @@ enum ReadinessCalculator {
         return DifficultyResult(rating: rating, energyMiles: energyMiles, label: label(forRating: rating))
     }
 
+    /// What the Readiness tab's Difficulty tile shows: the calculated label and score, or what's
+    /// still missing. Uses the same calculation (and score formatting) as the Trail Difficulty card
+    /// below it, so the two can't disagree the way the tile and the card did when the tile showed a
+    /// stored text field that was "To be assessed" for every hike created in the app.
+    static func difficultySummary(distanceKilometers: Double, elevationGainMeters: Int) -> (label: String, detail: String) {
+        if let result = difficulty(distanceKilometers: distanceKilometers, elevationGainMeters: elevationGainMeters) {
+            return (result.label, "score \(String(format: "%.0f", result.rating))")
+        }
+
+        switch (distanceKilometers > 0, elevationGainMeters > 0) {
+        case (false, false): return ("--", "add length & gain")
+        case (false, true): return ("--", "add trail length")
+        default: return ("--", "add elevation gain")
+        }
+    }
+
     private static func label(forRating rating: Double) -> String {
         switch rating {
         case ..<50: return "Easiest"

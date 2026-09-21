@@ -25,6 +25,9 @@ struct HikePlan: Identifiable, Codable {
     /// an actual path in `HikeNavigationView` instead of just start/end markers. Empty when
     /// no route has been fetched yet (the default for plans before this existed).
     var routeCoordinates: [RouteCoordinate]
+    /// The name of the OpenStreetMap route `lengthKilometers` and `routeCoordinates` came from, so
+    /// the Hikes tab can say which route the number describes. Nil when the length was typed in.
+    var routeName: String?
 
     init(
         id: UUID,
@@ -41,7 +44,8 @@ struct HikePlan: Identifiable, Codable {
         lengthKilometers: Double = 0,
         latitude: Double? = nil,
         longitude: Double? = nil,
-        routeCoordinates: [RouteCoordinate] = []
+        routeCoordinates: [RouteCoordinate] = [],
+        routeName: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -58,6 +62,7 @@ struct HikePlan: Identifiable, Codable {
         self.latitude = latitude
         self.longitude = longitude
         self.routeCoordinates = routeCoordinates
+        self.routeName = routeName
     }
 
     // Custom decoding so hikes saved before heightMeters/lengthKilometers/latitude/longitude/
@@ -80,6 +85,7 @@ struct HikePlan: Identifiable, Codable {
         latitude = try container.decodeIfPresent(Double.self, forKey: .latitude)
         longitude = try container.decodeIfPresent(Double.self, forKey: .longitude)
         routeCoordinates = try container.decodeIfPresent([RouteCoordinate].self, forKey: .routeCoordinates) ?? []
+        routeName = try container.decodeIfPresent(String.self, forKey: .routeName)
     }
 
     var formattedDate: String {

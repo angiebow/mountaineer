@@ -12,6 +12,9 @@ struct EditHikePlanView: View {
     @State private var latitudeText: String
     @State private var longitudeText: String
     @State private var fetchedRouteCoordinates: [RouteCoordinate]
+    // Set when a route is applied in this session; otherwise the length is whatever is typed.
+    @State private var appliedRouteName: String?
+    private let originalLengthText: String
 
     @State private var isFetchingRoute = false
     @State private var routeFetchMessage: String?
@@ -30,7 +33,9 @@ struct EditHikePlanView: View {
     init(plan: HikePlan, onSave: @escaping (HikePlan) -> Void) {
         _plan = State(initialValue: plan)
         _heightText = State(initialValue: plan.heightMeters > 0 ? "\(plan.heightMeters)" : "")
-        _lengthText = State(initialValue: plan.lengthKilometers > 0 ? String(plan.lengthKilometers) : "")
+        let initialLengthText = plan.lengthKilometers > 0 ? String(plan.lengthKilometers) : ""
+        originalLengthText = initialLengthText
+        _lengthText = State(initialValue: initialLengthText)
         _elevationGainText = State(initialValue: plan.elevationGain > 0 ? "\(plan.elevationGain)" : "")
         _latitudeText = State(initialValue: plan.latitude.map { String($0) } ?? "")
         _longitudeText = State(initialValue: plan.longitude.map { String($0) } ?? "")
@@ -215,7 +220,7 @@ struct EditHikePlanView: View {
                 isFetchingRoute = false
                 // Only skip the picker for a lone route that actually reaches the summit — the
                 // search also returns neighboring peaks' routes, which a single result could be.
-                if routes.count == 1, let onlyRoute = routes.first, onlyRoute.distanceFromSummitMeters <= Self.reachesSummitMeters {
+                if routes.count == 1, let onlyRoute = routes.first, onlyRoute.distanceFromSummitMeters <= TrailDataService.reachesSummitMeters {
                     apply(onlyRoute)
                 } else {
                     routeCandidates = routes
@@ -230,13 +235,9 @@ struct EditHikePlanView: View {
         }
     }
 
-    /// Genuine routes in OSM pass within ~150 m of their summit; hand-curated summit
-    /// coordinates can be a few km off, so this is only a "looks right" bar, not a filter.
-    private static let reachesSummitMeters = 1_000.0
-
     private func routeLabel(_ route: TrailRoute) -> String {
         var label = "\(route.name) (\(String(format: "%.1f", route.distanceKilometers)) km)"
-        if route.distanceFromSummitMeters > Self.reachesSummitMeters {
+        if route.distanceFromSummitMeters > TrailDataService.reachesSummitMeters {
             label += " · \(String(format: "%.0f", route.distanceFromSummitMeters / 1000)) km from summit"
         }
         return label
@@ -245,6 +246,7 @@ struct EditHikePlanView: View {
     private func apply(_ route: TrailRoute) {
         lengthText = String(format: "%.1f", route.distanceKilometers)
         fetchedRouteCoordinates = route.coordinates
+        appliedRouteName = route.name
         routeFetchMessage = "Using \(route.name) from OpenStreetMap (\(String(format: "%.1f", route.distanceKilometers)) km)."
         routeCandidates = []
 
@@ -270,6 +272,12 @@ struct EditHikePlanView: View {
         updated.latitude = Double(latitudeText)
         updated.longitude = Double(longitudeText)
         updated.routeCoordinates = fetchedRouteCoordinates
+        if let appliedRouteName {
+            updated.routeName = appliedRouteName
+        } else if lengthText != originalLengthText {
+            // A length typed by hand no longer describes the route it used to come from.
+            updated.routeName = nil
+        }
         if userPhotoData != originalUserPhotoData {
             if let userPhotoData {
                 HikePhotoStore.saveUserPhoto(userPhotoData, for: plan.id)
