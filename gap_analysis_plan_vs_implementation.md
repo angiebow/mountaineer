@@ -626,3 +626,22 @@ flow on a device.
   the hero/stat bar, with the current hike highlighted and both hikes named correctly.
 - **Not changed:** the four tabs still don't share one selection — picking a hike on one tab doesn't carry
   over to the others. Say if that's wanted.
+
+## Point 23 — the Navigation tab's hero is the live map, not a grey placeholder
+
+- **Report:** "fill the wide section display under plan switcher with the map instead of current grey area".
+- **Change:** the Navigation tab's top hero used to be the same decorative gradient-and-watermark-icon block
+  every other tab has (with a generic mountain icon, unused since this tab has a real map). It's now the
+  live, interactive map itself — same content that used to sit lower on the page (user position, the route
+  or dashed straight line to the summit, the summit marker) — with the hike's name and location overlaid at
+  the bottom the same way a real photo would be elsewhere. The separate, smaller map further down the page
+  is gone; there's one map now, not two.
+  - Found and fixed while checking this: Apple's map tiles carry their own required legal-attribution link
+    (bottom-left), and it was getting covered by the ETA stat bar, which — like on the other tabs — overlapped
+    the hero's bottom edge by design. That overlap is removed for this tab only; the stat bar now sits fully
+    below the map so the attribution stays visible and tappable.
+- **Verified in the simulator:** with a simulated position near the summit, the hero showed the real terrain,
+  the blue user dot, a dashed line to the summit marker, and "D-Day Navigation / Central Java, Indonesia"
+  overlaid — matching the Distance tile (2.0 km) and ETA (34 min). Re-checked with the fix applied that "Apple
+  Maps Legal" is no longer clipped by the stat bar. Full suite still green (112 tests; no new ones — this is
+  view restructuring, and the map's own logic was already covered).

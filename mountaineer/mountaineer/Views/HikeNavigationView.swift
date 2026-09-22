@@ -34,20 +34,17 @@ struct HikeNavigationView: View {
                             .padding(.horizontal, 20)
                     }
 
-                    HeroHeader(
-                        title: "D-Day Navigation",
-                        subtitle: selectedPlan.location,
-                        backgroundIcon: "map.fill"
-                    )
+                    mapHero
 
+                    // Unlike the other tabs' decorative hero, this one is a live map that must keep
+                    // Apple's legal attribution in its bottom corner visible and tappable, so this
+                    // stat bar sits fully below it rather than overlapping its bottom edge.
                     GlassStatBar(
                         value: etaText,
                         label: "ETA to Destination",
                         icon: "clock.fill"
                     )
                     .padding(.horizontal, 20)
-                    .offset(y: -32)
-                    .padding(.bottom, -32)
 
                     HStack(spacing: 12) {
                         StatTile(
@@ -66,9 +63,6 @@ struct HikeNavigationView: View {
                         )
                     }
                     .padding(.horizontal, 20)
-
-                    mapCard
-                        .padding(.horizontal, 20)
 
                     if locationService.authorizationStatus == .notDetermined {
                         enableLocationButton
@@ -153,32 +147,58 @@ struct HikeNavigationView: View {
         }
     }
 
-    private var mapCard: some View {
-        Map(position: $cameraPosition) {
-            UserAnnotation()
+    /// The tab's hero: the live map itself, in place of the gradient-and-icon placeholder every
+    /// other tab uses, with the hike's name overlaid the same way a real photo would be.
+    private var mapHero: some View {
+        ZStack(alignment: .bottomLeading) {
+            Map(position: $cameraPosition) {
+                UserAnnotation()
 
-            if !selectedPlan.routeCoordinates.isEmpty {
-                MapPolyline(coordinates: selectedPlan.routeCoordinates.map(\.coordinate))
-                    .stroke(Theme.accent, lineWidth: 3)
-            }
-
-            if let destinationCoordinate {
-                if let user = locationService.currentLocation {
-                    // As the crow flies; the trail, when there is one, is the solid line.
-                    MapPolyline(coordinates: [user.coordinate, destinationCoordinate])
-                        .stroke(.white.opacity(0.8), style: StrokeStyle(lineWidth: 2, dash: [6, 6]))
+                if !selectedPlan.routeCoordinates.isEmpty {
+                    MapPolyline(coordinates: selectedPlan.routeCoordinates.map(\.coordinate))
+                        .stroke(Theme.accent, lineWidth: 3)
                 }
-                Marker(selectedPlan.name, systemImage: "mountain.2.fill", coordinate: destinationCoordinate)
-                    .tint(Theme.accent)
+
+                if let destinationCoordinate {
+                    if let user = locationService.currentLocation {
+                        // As the crow flies; the trail, when there is one, is the solid line.
+                        MapPolyline(coordinates: [user.coordinate, destinationCoordinate])
+                            .stroke(.white.opacity(0.8), style: StrokeStyle(lineWidth: 2, dash: [6, 6]))
+                    }
+                    Marker(selectedPlan.name, systemImage: "mountain.2.fill", coordinate: destinationCoordinate)
+                        .tint(Theme.accent)
+                }
             }
+            .mapStyle(.standard(elevation: .realistic))
+            .mapControls {
+                MapUserLocationButton()
+                MapCompass()
+            }
+
+            // Keeps the title readable over bright map tiles, same treatment HeroHeader gives a photo.
+            LinearGradient(
+                colors: [.clear, .clear, .black.opacity(0.55)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .allowsHitTesting(false)
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("D-Day Navigation")
+                    .font(.system(size: 30, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                Text(selectedPlan.location)
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.85))
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 36)
+            .allowsHitTesting(false)
         }
-        .mapStyle(.standard(elevation: .realistic))
-        .mapControls {
-            MapUserLocationButton()
-            MapCompass()
-        }
-        .frame(height: 280)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.cornerRadiusMedium, style: .continuous))
+        .frame(height: 300)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.cornerRadiusLarge, style: .continuous))
         .overlay(alignment: .top) {
             if locationService.authorizationStatus == .denied || locationService.authorizationStatus == .restricted {
                 locationDeniedBanner
