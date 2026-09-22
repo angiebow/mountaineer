@@ -17,6 +17,9 @@ struct HikesView: View {
     @State private var isFetchingTrail = false
     @State private var isChoosingRoute = false
     @State private var isShowingDurationInfo = false
+    /// Which hike the slider has picked. Nil until the user touches it, which leaves `displayedPlan`
+    /// on the primary plan.
+    @State private var selectedPlanID: UUID?
 
     @StateObject private var healthService: HealthService
     @StateObject private var locationService: LocationService
@@ -25,6 +28,13 @@ struct HikesView: View {
 
     private var primaryPlan: HikePlan {
         HikeStore.primaryPlan(in: plans) ?? plan
+    }
+
+    /// The hike everything below the slider shows. Falls back to the primary plan when nothing has
+    /// been picked yet, or the picked hike was since deleted or edited away — so a stale selection
+    /// can't point at a hike that no longer exists.
+    private var displayedPlan: HikePlan {
+        plans.first { $0.id == selectedPlanID } ?? primaryPlan
     }
 
     /// Switches to the Navigation tab; the tab bar lives in `ContentView`.
@@ -44,6 +54,11 @@ struct HikesView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    if plans.count > 1 {
+                        planSwitcher
+                            .padding(.horizontal, 20)
+                    }
+
                     if let pendingHike {
                         PendingHikeCard(
                             hike: pendingHike,
@@ -54,8 +69,8 @@ struct HikesView: View {
                     }
 
                     HeroHeader(
-                        title: primaryPlan.name,
-                        subtitle: "\(primaryPlan.location) · \(primaryPlan.formattedDate)",
+                        title: displayedPlan.name,
+                        subtitle: "\(displayedPlan.location) · \(displayedPlan.formattedDate)",
                         backgroundIcon: "mountain.2.fill",
                         photo: heroImage,
                         credit: heroCredit
@@ -73,14 +88,14 @@ struct HikesView: View {
                     HStack(spacing: 12) {
                         StatTile(
                             title: "Height",
-                            value: primaryPlan.heightMeters > 0 ? "\(primaryPlan.heightMeters)" : "--",
+                            value: displayedPlan.heightMeters > 0 ? "\(displayedPlan.heightMeters)" : "--",
                             subtitle: "meters summit",
                             icon: "mountain.2.fill",
                             tint: Theme.accent
                         )
                         StatTile(
                             title: "Length",
-                            value: primaryPlan.lengthKilometers > 0 ? String(format: "%.1f", primaryPlan.lengthKilometers) : "--",
+                            value: displayedPlan.lengthKilometers > 0 ? String(format: "%.1f", displayedPlan.lengthKilometers) : "--",
                             subtitle: lengthSubtitle,
                             icon: "point.topleft.down.curvedto.point.bottomright.up",
                             tint: Theme.cardBackgroundElevated,
@@ -100,7 +115,7 @@ struct HikesView: View {
                         )
                         StatTile(
                             title: "Navigation",
-                            value: primaryPlan.latitude != nil ? "Set" : "--",
+                            value: displayedPlan.latitude != nil ? "Set" : "--",
                             subtitle: "coordinates saved",
                             icon: "location.fill",
                             tint: Theme.accent,
@@ -133,22 +148,22 @@ struct HikesView: View {
                 plans = HikeStore.loadPlans()
                 pendingHike = PendingHikeStore.load()
             }
-            .task(id: LookupTaskKey(planID: primaryPlan.id, isSaved: isPrimaryPlanSaved, revision: photoRevision)) {
+            .task(id: LookupTaskKey(planID: displayedPlan.id, isSaved: isDisplayedPlanSaved, revision: photoRevision)) {
                 refreshHeroPhoto()
                 // Only real, saved plans: the demo plan shown when there are none has a new id
                 // every launch and would trigger a fresh lookup each time.
-                guard isPrimaryPlanSaved else { return }
-                await HikePhotoService.ensureAutoPhoto(for: primaryPlan)
+                guard isDisplayedPlanSaved else { return }
+                await HikePhotoService.ensureAutoPhoto(for: displayedPlan)
                 refreshHeroPhoto()
             }
-            .task(id: LookupTaskKey(planID: primaryPlan.id, isSaved: isPrimaryPlanSaved, revision: photoRevision)) {
-                guard isPrimaryPlanSaved else { return }
-                isFetchingTrail = TrailDataService.hasWork(for: primaryPlan.id)
-                await TrailDataService.ensureTrailData(for: primaryPlan.id)
+            .task(id: LookupTaskKey(planID: displayedPlan.id, isSaved: isDisplayedPlanSaved, revision: photoRevision)) {
+                guard isDisplayedPlanSaved else { return }
+                isFetchingTrail = TrailDataService.hasWork(for: displayedPlan.id)
+                await TrailDataService.ensureTrailData(for: displayedPlan.id)
                 isFetchingTrail = false
                 plans = HikeStore.loadPlans()
             }
-            .task(id: DurationTaskKey(planID: primaryPlan.id, isSaved: isPrimaryPlanSaved, hours: storedDurationHours, isSettled: isPaceSettled)) {
+            .task(id: DurationTaskKey(planID: displayedPlan.id, isSaved: isDisplayedPlanSaved, hours: storedDurationHours, isSettled: isPaceSettled)) {
                 saveDurationEstimate()
             }
             .task {
@@ -195,7 +210,7 @@ struct HikesView: View {
             }
             .sheet(isPresented: $isChoosingRoute) {
                 RouteChooserView(
-                    plan: primaryPlan,
+                    plan: displayedPlan,
                     onChosen: {
                         plans = HikeStore.loadPlans()
                         isChoosingRoute = false
@@ -234,8 +249,8 @@ struct HikesView: View {
 
     private var durationEstimate: DurationEstimate? {
         DurationEstimator.estimate(
-            lengthKilometers: primaryPlan.lengthKilometers,
-            elevationGainMeters: primaryPlan.elevationGain,
+            lengthKilometers: displayedPlan.lengthKilometers,
+            elevationGainMeters: displayedPlan.elevationGain,
             pastHikes: healthService.pastHikes
         )
     }
@@ -253,8 +268,8 @@ struct HikesView: View {
 
     private var durationTile: (value: String, subtitle: String) {
         guard let estimate = durationEstimate, let hours = storedDurationHours else {
-            if primaryPlan.durationHours > 0 { return ("\(primaryPlan.durationHours)", "hours on trail") }
-            switch (primaryPlan.lengthKilometers > 0, primaryPlan.elevationGain > 0) {
+            if displayedPlan.durationHours > 0 { return ("\(displayedPlan.durationHours)", "hours on trail") }
+            switch (displayedPlan.lengthKilometers > 0, displayedPlan.elevationGain > 0) {
             case (false, false): return ("--", "add length & gain")
             case (false, true): return ("--", "add trail length")
             default: return ("--", "add elevation gain")
@@ -262,8 +277,8 @@ struct HikesView: View {
         }
         // While Health is still loading, keep showing what was last saved rather than a number
         // that is about to change.
-        if !isPaceSettled && primaryPlan.durationHours > 0 {
-            return ("\(primaryPlan.durationHours)", "hours on trail")
+        if !isPaceSettled && displayedPlan.durationHours > 0 {
+            return ("\(displayedPlan.durationHours)", "hours on trail")
         }
         return ("\(hours)", estimate.isPersonalized ? "hours · your pace" : "hours · standard pace")
     }
@@ -272,8 +287,8 @@ struct HikesView: View {
     /// assistant and Siri read it. Writes only when it differs, so the plan-changed rebuild this
     /// triggers ends here.
     private func saveDurationEstimate() {
-        guard isPrimaryPlanSaved, isPaceSettled, let hours = storedDurationHours,
-              var latest = HikeStore.loadPlans().first(where: { $0.id == primaryPlan.id }),
+        guard isDisplayedPlanSaved, isPaceSettled, let hours = storedDurationHours,
+              var latest = HikeStore.loadPlans().first(where: { $0.id == displayedPlan.id }),
               latest.durationHours != hours else {
             return
         }
@@ -294,20 +309,20 @@ struct HikesView: View {
 
     /// The Length tile's caption: which route the number describes when it came from one.
     private var lengthSubtitle: String {
-        if primaryPlan.lengthKilometers == 0 && isFetchingTrail { return "finding trail…" }
-        if let name = primaryPlan.routeName, let short = TrailDataService.shortName(forRouteNamed: name) {
+        if displayedPlan.lengthKilometers == 0 && isFetchingTrail { return "finding trail…" }
+        if let name = displayedPlan.routeName, let short = TrailDataService.shortName(forRouteNamed: name) {
             return "km via \(short)"
         }
         return "km trail"
     }
 
-    private var isPrimaryPlanSaved: Bool {
-        plans.contains { $0.id == primaryPlan.id }
+    private var isDisplayedPlanSaved: Bool {
+        plans.contains { $0.id == displayedPlan.id }
     }
 
     /// Decoded once here rather than in `body`, which re-runs on every state change.
     private func refreshHeroPhoto() {
-        let photo = HikePhotoStore.heroPhoto(for: primaryPlan.id)
+        let photo = HikePhotoStore.heroPhoto(for: displayedPlan.id)
         heroImage = photo.flatMap { UIImage(data: $0.imageData) }
         heroCredit = photo?.credit
     }
@@ -361,8 +376,38 @@ struct HikesView: View {
     }
 
     private var daysUntilText: String {
-        let days = HikeStore.daysUntil(primaryPlan.date)
+        let days = HikeStore.daysUntil(displayedPlan.date)
         return days > 0 ? "\(days)" : "Today"
+    }
+
+    /// Lets the user swipe between their hikes; everything below follows whichever one is selected.
+    private var planSwitcher: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                ForEach(plans) { candidate in
+                    Button {
+                        withAnimation(.snappy) { selectedPlanID = candidate.id }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(candidate.name)
+                                .font(.subheadline.weight(.semibold))
+                            Text(candidate.formattedDate)
+                                .font(.caption2)
+                                .opacity(0.7)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(candidate.id == displayedPlan.id ? Theme.accent : Theme.cardBackgroundElevated)
+                        .foregroundStyle(.white)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        // So the row isn't clipped to the VStack's leading edge and the first/last chip still
+        // gets its full shadow-free background against the screen edge.
+        .padding(.vertical, 2)
     }
 
     private var otherJourneys: some View {
@@ -373,7 +418,7 @@ struct HikesView: View {
 
             // Everything except the primary card above, in HikeStore's chronological order
             // — which includes hikes that have already passed, so nothing is hidden.
-            ForEach(plans.filter { $0.id != primaryPlan.id }) { journey in
+            ForEach(plans.filter { $0.id != displayedPlan.id }) { journey in
                 Button {
                     editingPlan = journey
                 } label: {
@@ -423,7 +468,7 @@ struct HikesView: View {
 
     private var editButton: some View {
         Button {
-            editingPlan = primaryPlan
+            editingPlan = displayedPlan
         } label: {
             Label("Edit Hike Details", systemImage: "pencil")
                 .frame(maxWidth: .infinity)

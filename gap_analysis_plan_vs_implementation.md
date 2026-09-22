@@ -590,3 +590,22 @@ flow on a device.
   with a temporary launch hook that has been removed); the location prompt appearing from the tile; and the
   dashed line and summit marker, which were below the visible part of the screen in my screenshot. The route
   is a straight line, not turn-by-turn directions.
+
+## Point 21 — a slider at the top of the Hikes tab switches between hike plans
+
+- **Report:** "make the hiking plans into slider at the top for user to switch between hike plans".
+- **Change:** a horizontal row of chips (name + date) now sits at the top of the Hikes tab, shown whenever
+  there's more than one hike. Tapping a chip makes everything below it — hero photo, title, Days Until
+  Summit, all four stat tiles, Edit Hike Details — follow that hike instead. This also means switching
+  triggers the same automatic trail-length/elevation and photo lookups as opening the app on that hike would.
+  The existing "Other journeys" list further down (tap to jump straight to Edit) is unchanged and still there.
+- **Under the hood:** `HikesView` already had a `primaryPlan` computed from `HikeStore` (soonest upcoming,
+  else most recent); a new `selectedPlanID` plus `displayedPlan` (falls back to `primaryPlan` when nothing's
+  picked, or the picked hike was deleted) replaced every other use of `primaryPlan` in the view, so the slider
+  drives the whole tab rather than just a label.
+- **Verified in the simulator:** with a second hike (Rinjani) added directly to the plans file, the chips
+  showed both hikes with the current one highlighted; tapping the second chip switched the hero photo, title,
+  location, Days Until Summit (7 → 27), Height (3145 → 3726) and Length (8.5 km trail → 19.9 km via Senaru,
+  fetched live). Full suite still green (112 tests; this change added none, being pure view wiring).
+- **Not verified:** the picker's own tap targets and scroll behavior, since the simulator can't be driven from
+  the command line — a temporary launch hook stood in for the tap and was removed afterward.
