@@ -17,18 +17,19 @@ struct TrainingView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    if plans.count > 1 {
+                        planPicker
+                            .padding(.horizontal, 20)
+                            .padding(.top, 8)
+                    }
+
                     GlassStatBar(
                         value: daysUntilText,
                         label: "Days to Prepare",
                         icon: "calendar.badge.clock"
                     )
                     .padding(.horizontal, 20)
-                    .padding(.top, 8)
-
-                    if plans.count > 1 {
-                        planPicker
-                            .padding(.horizontal, 20)
-                    }
+                    .padding(.top, plans.count > 1 ? 0 : 8)
 
                     HStack(spacing: 12) {
                         StatTile(

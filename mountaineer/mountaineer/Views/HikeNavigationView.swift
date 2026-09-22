@@ -29,6 +29,11 @@ struct HikeNavigationView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    if plans.count > 1 {
+                        planPicker
+                            .padding(.horizontal, 20)
+                    }
+
                     HeroHeader(
                         title: "D-Day Navigation",
                         subtitle: selectedPlan.location,
@@ -43,11 +48,6 @@ struct HikeNavigationView: View {
                     .padding(.horizontal, 20)
                     .offset(y: -32)
                     .padding(.bottom, -32)
-
-                    if plans.count > 1 {
-                        planPicker
-                            .padding(.horizontal, 20)
-                    }
 
                     HStack(spacing: 12) {
                         StatTile(

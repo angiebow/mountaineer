@@ -609,3 +609,20 @@ flow on a device.
   fetched live). Full suite still green (112 tests; this change added none, being pure view wiring).
 - **Not verified:** the picker's own tap targets and scroll behavior, since the simulator can't be driven from
   the command line — a temporary launch hook stood in for the tap and was removed afterward.
+
+## Point 22 — the plan switcher moved to the very top of every tab
+
+- **Report:** "put the plan switcher at the most top pages for each tab".
+- **Before:** the Hikes tab's slider (added in Point 21) was already the first thing on its page, but the
+  equivalent picker on Readiness, Inventory and Navigation (which already existed independently on each —
+  see Points about per-tab plan pickers) sat below that tab's hero/stat bar.
+- **Change:** on Readiness, Inventory and Navigation, the picker now comes before everything else — above
+  the hero header on Navigation, above the days/packed/ETA stat bar on the other two — matching the Hikes
+  tab. Each tab still tracks its own selection independently (switching plans on Hikes doesn't change what
+  Readiness or Inventory show); the user hasn't asked for that to be shared yet.
+- **Verified:** full suite still green (112 tests; pure reordering, no logic changed). Simulator, with a
+  second hike seeded directly into the plans file: screenshotted all four tabs (via a temporary launch hook
+  to switch tabs, since the simulator can't tap) and confirmed the switcher sits at the top of each, above
+  the hero/stat bar, with the current hike highlighted and both hikes named correctly.
+- **Not changed:** the four tabs still don't share one selection — picking a hike on one tab doesn't carry
+  over to the others. Say if that's wanted.

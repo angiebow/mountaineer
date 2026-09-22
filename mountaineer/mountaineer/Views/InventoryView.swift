@@ -18,18 +18,19 @@ struct InventoryView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    if plans.count > 1 {
+                        planPicker
+                            .padding(.horizontal, 20)
+                            .padding(.top, 8)
+                    }
+
                     GlassStatBar(
                         value: "\(Int(checklistService.completionPercentage() * 100))%",
                         label: "Packed",
                         icon: "checkmark.seal.fill"
                     )
                     .padding(.horizontal, 20)
-                    .padding(.top, 8)
-
-                    if plans.count > 1 {
-                        planPicker
-                            .padding(.horizontal, 20)
-                    }
+                    .padding(.top, plans.count > 1 ? 0 : 8)
 
                     HStack(spacing: 12) {
                         StatTile(
