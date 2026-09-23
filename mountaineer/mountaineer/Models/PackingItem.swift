@@ -24,10 +24,19 @@ struct ShoppingSource: Codable {
     let name: String
     let urlPath: String
     let category: String
+    /// An extra query parameter beyond the search text — currently only used to move Tokopedia
+    /// off its default sort (see below). `nil` for every other source. Optional `String`s rather
+    /// than a tuple so this stays `Codable` (`PackingItem` gets persisted to disk).
+    var extraQueryItemName: String? = nil
+    var extraQueryItemValue: String? = nil
 
     func buildURL(forItem item: String) -> URL? {
         var components = URLComponents(string: urlPath)
-        components?.queryItems = [URLQueryItem(name: "q", value: item)]
+        var items = [URLQueryItem(name: "q", value: item)]
+        if let extraQueryItemName, let extraQueryItemValue {
+            items.append(URLQueryItem(name: extraQueryItemName, value: extraQueryItemValue))
+        }
+        components?.queryItems = items
         return components?.url
     }
 
@@ -38,8 +47,16 @@ struct ShoppingSource: Codable {
     ///
     /// Tokopedia first: the app's hikes are all in Indonesia, so it's the most likely place a user
     /// actually buys gear from; the others are kept for items better sourced internationally.
+    ///
+    /// Tokopedia's link sorts by `ob=5` ("Ulasan" — most-reviewed) rather than leaving it on the
+    /// default "Paling Sesuai". Confirmed live on tokopedia.com: the sort dropdown only offers
+    /// Paling Sesuai (default), Ulasan, Terbaru, Harga Tertinggi and Harga Terendah — there's no
+    /// "Terlaris" (best-selling) option to pick instead. "Teratas" (appearing at the top) isn't a
+    /// filter either; it's what Tokopedia's own sellers call the effect of paid "TopAds" placement
+    /// within the default sort, and there's no query parameter that turns that off — only sorting
+    /// by something else instead, which Ulasan is the closest available proxy for.
     static let general: [ShoppingSource] = [
-        ShoppingSource(name: "Tokopedia", urlPath: "https://www.tokopedia.com/search", category: "Indonesia"),
+        ShoppingSource(name: "Tokopedia", urlPath: "https://www.tokopedia.com/search", category: "Indonesia", extraQueryItemName: "ob", extraQueryItemValue: "5"),
         ShoppingSource(name: "Amazon", urlPath: "https://www.amazon.com/s", category: "General"),
         ShoppingSource(name: "REI", urlPath: "https://www.rei.com/s", category: "Outdoor"),
         ShoppingSource(name: "Backcountry", urlPath: "https://www.backcountry.com/s", category: "Outdoor")

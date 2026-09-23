@@ -809,3 +809,23 @@ flow on a device.
   of "Forecast unavailable right now." No code changes were needed; `WeatherService` was already correct.
   This also means the packing list's weather-dependent items (rain jacket, insulated layers) now get real
   data to work from, not just the Weather card.
+
+## Point 30 — Tokopedia links no longer leave the sort on the ad-influenced default
+
+- **Report:** "the search on Tokopedia shouldn't be using 'Teratas' filter."
+- **Investigated live** (Chrome, against tokopedia.com directly) rather than guessed from scraper blog
+  posts: Tokopedia's sort dropdown only offers **Paling Sesuai** (default), **Ulasan**, **Terbaru**,
+  **Harga Tertinggi**, **Harga Terendah** — there's no "Terlaris" (best-selling) option, and "Teratas"
+  isn't a selectable filter at all. Tokopedia's own seller help center uses "Teratas" ("appearing at the
+  top") to describe the effect of paid "TopAds" placement within the default Paling Sesuai sort — there's
+  no query parameter that turns that off, only sorting by something else instead. Asked the user, who
+  picked "Terlaris"; since that option doesn't actually exist on the live site, used **Ulasan**
+  (most-reviewed, confirmed live to be `ob=5` by clicking it and reading the resulting URL) as the closest
+  real proxy to "best-selling, not just paid placement."
+- **Change:** `ShoppingSource` gained an optional extra query parameter (`extraQueryItemName`/`Value`,
+  `nil` for everything else); Tokopedia's entry sets `ob=5`. Every Tokopedia link the app builds — the
+  Inventory tab's inline "Find on Tokopedia" links and the "Find Item" screen — now opens already sorted
+  by Ulasan instead of the default.
+- **Verified:** 2 new tests (134 total) — Tokopedia's link carries `ob=5`; Amazon/REI/Backcountry links
+  carry no extra parameter at all (locks in that the override is Tokopedia-only). Opened the app's exact
+  generated URL live in Chrome and confirmed the sort dropdown reads "Ulasan", not "Paling Sesuai".
