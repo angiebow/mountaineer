@@ -903,3 +903,19 @@ flow on a device.
   15-year fetch (105 matching days) — a real, measurable amount of main-thread work it used to do, now
   done in the background instead. Separately confirmed a tab switch triggered while a climate-normal fetch
   was in flight completed immediately rather than queuing behind it.
+
+## Point 34 — delete a saved trail photo
+
+- **Report:** "give user option to delete snapshotted picture." There already was one — a long-press context
+  menu on the gallery thumbnail — but it wasn't very discoverable, and deleted immediately with no
+  confirmation.
+- **Change:** the full-screen photo viewer now has a trash button next to the close button — the more
+  obvious place to look for it once a photo is actually open. Both that and the existing long-press menu
+  now go through one shared confirmation ("This can't be undone.") before anything is actually deleted,
+  rather than the long-press path deleting instantly.
+- **Verified:** full suite still green (134 tests; UI wiring, no new pure logic). Simulator, with a seeded
+  test photo (real capture can't be scripted, same as Point 32): confirmed the trash button appears next to
+  close in the full-screen viewer; confirmed the confirmation alert's trigger state gets set correctly, but
+  screenshotting the alert itself was blocked by the same recurring simulator system popup as elsewhere this
+  session — so instead verified the actual deletion directly (calling the same `deleteSnapshot` the
+  confirmed alert calls): snapshot count went from 1 to 0, and the file was confirmed gone from disk.

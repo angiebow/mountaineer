@@ -19,6 +19,9 @@ struct HikeNavigationView: View {
     @State private var isShowingCamera = false
     @State private var snapshotErrorMessage: String?
     @State private var fullScreenSnapshot: HikeSnapshot?
+    /// Set by either the gallery's long-press menu or the full-screen viewer's trash button; both
+    /// go through the same confirmation before anything is actually deleted.
+    @State private var snapshotPendingDelete: HikeSnapshot?
 
     private var selectedPlan: HikePlan {
         plans.first { $0.id == selectedPlanID } ?? HikeStore.primaryPlan(in: plans) ?? plan
@@ -107,7 +110,23 @@ struct HikeNavigationView: View {
                 }
             }
             .fullScreenCover(item: $fullScreenSnapshot) { snapshot in
-                SnapshotViewer(snapshot: snapshot) { fullScreenSnapshot = nil }
+                SnapshotViewer(
+                    snapshot: snapshot,
+                    onClose: { fullScreenSnapshot = nil },
+                    onRequestDelete: { snapshotPendingDelete = snapshot }
+                )
+            }
+            .alert("Delete Photo?", isPresented: Binding(get: { snapshotPendingDelete != nil }, set: { if !$0 { snapshotPendingDelete = nil } })) {
+                Button("Delete", role: .destructive) {
+                    if let snapshot = snapshotPendingDelete {
+                        deleteSnapshot(snapshot)
+                        if fullScreenSnapshot?.id == snapshot.id { fullScreenSnapshot = nil }
+                    }
+                    snapshotPendingDelete = nil
+                }
+                Button("Cancel", role: .cancel) { snapshotPendingDelete = nil }
+            } message: {
+                Text("This can't be undone.")
             }
             .fullScreenCover(isPresented: $isShowingCamera) {
                 CameraCaptureView(onCapture: handleCapturedPhoto, onCancel: { isShowingCamera = false })
@@ -267,7 +286,7 @@ struct HikeNavigationView: View {
         .clipShape(RoundedRectangle(cornerRadius: Theme.cornerRadiusSmall, style: .continuous))
         .onTapGesture { fullScreenSnapshot = snapshot }
         .contextMenu {
-            Button("Delete", role: .destructive) { deleteSnapshot(snapshot) }
+            Button("Delete", role: .destructive) { snapshotPendingDelete = snapshot }
         }
     }
 
@@ -361,6 +380,9 @@ struct HikeNavigationView: View {
 private struct SnapshotViewer: View {
     let snapshot: HikeSnapshot
     let onClose: () -> Void
+    /// Only asks the parent to confirm — the parent owns the actual delete and the shared
+    /// confirmation alert, since the gallery's long-press menu needs to trigger the same one.
+    let onRequestDelete: () -> Void
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
@@ -372,14 +394,20 @@ private struct SnapshotViewer: View {
                     .scaledToFit()
             }
 
-            Button {
-                onClose()
-            } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.title)
-                    .foregroundStyle(.white)
-                    .padding()
+            HStack(spacing: 16) {
+                Button(action: onRequestDelete) {
+                    Image(systemName: "trash.circle.fill")
+                        .font(.title)
+                        .foregroundStyle(.white)
+                }
+
+                Button(action: onClose) {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.title)
+                        .foregroundStyle(.white)
+                }
             }
+            .padding()
         }
     }
 }
