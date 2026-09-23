@@ -1,8 +1,8 @@
 import Foundation
 import UIKit
 
-/// A saved offline picture of the map for a hike, captured via `MapSnapshotService` so
-/// it's viewable on the trail with no signal at all.
+/// A photo the user took on the trail for a hike, saved locally so it's viewable with no signal
+/// at all.
 struct HikeSnapshot: Identifiable {
     let id: UUID
     let planID: UUID
@@ -49,12 +49,14 @@ enum HikeSnapshotStore {
             .sorted { $0.capturedDate > $1.capturedDate }
     }
 
+    /// Downscales and re-encodes as JPEG via `HikePhotoService.normalizedJPEG` — a full-resolution
+    /// camera photo is unnecessarily large for a 90-point thumbnail and a full-screen viewer.
     @discardableResult
     nonisolated static func save(_ image: UIImage, for planID: UUID) -> HikeSnapshot? {
-        guard let directoryURL, let data = image.pngData() else { return nil }
+        guard let directoryURL, let data = HikePhotoService.normalizedJPEG(from: image) else { return nil }
 
         let snapshotID = UUID()
-        let fileURL = directoryURL.appendingPathComponent("\(planID.uuidString)_\(snapshotID.uuidString).png")
+        let fileURL = directoryURL.appendingPathComponent("\(planID.uuidString)_\(snapshotID.uuidString).jpg")
 
         do {
             try data.write(to: fileURL, options: .atomic)

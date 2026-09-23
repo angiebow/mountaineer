@@ -850,3 +850,29 @@ flow on a device.
   alert, same reasoning as Point 26 — the native calendar UI still isn't screenshottable in this simulator)
   and confirmed the statement flipped from "Already in your calendar" back to "Not yet added" — this also
   cleaned up the leftover test event from Point 27's verification.
+
+## Point 32 — Navigation tab snapshots now take a real photo, not a map render
+
+- **Report:** "For snapshots feature on Navigation tab, it should've been for camera capture instead of map
+  capture as it is now." The button was labeled "Add Snapshot" with a camera icon, but tapping it actually
+  rendered the current map view (route + summit marker) into a flat image via `MapSnapshotService` —
+  never opened the camera.
+- **Change:** "Add Snapshot" is now **"Take a Photo"**, opens the device camera directly
+  (`CameraCaptureView`, a `UIImagePickerController` wrapper — SwiftUI has no native camera-capture view),
+  and saves whatever the user actually photographs. No longer depends on the map being loaded (the button
+  was previously disabled until `currentRegion` was set; the camera doesn't need that at all, so the gate
+  and the now-dead `currentRegion` state were removed along with it).
+- **Under the hood:** `MapSnapshotService.swift` deleted outright (nothing else used it).
+  `HikeSnapshotStore.save` now downscales and re-encodes via the same `HikePhotoService.normalizedJPEG`
+  helper the hike-hero-photo feature uses, storing `.jpg` instead of a full-resolution `.png` — a real
+  camera photo is much larger than a rendered map tile was. Guards `UIImagePickerController
+  .isSourceTypeAvailable(.camera)` before presenting, so a device with no camera gets a plain message
+  instead of a broken picker. Added `NSCameraUsageDescription` to the app target.
+- **Verified:** full suite still green (134 tests; no new pure logic — this is a capture-mechanism swap,
+  not new business logic). Simulator: confirmed the button is labeled "Take a Photo" and no longer disabled
+  before the map loads; tapping it opens a real camera UI — this particular Simulator's Xcode version
+  supports a simulated camera feed, so the picker actually appeared rather than being guarded off (the
+  code comment assuming Simulators always report no camera was corrected once this was seen firsthand).
+- **Not verified:** completing an actual capture and confirming the saved JPEG end-to-end — the simulated
+  camera's shutter isn't something this session's tooling can tap. Worth a quick check on a device or by
+  hand in the Simulator.

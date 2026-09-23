@@ -9,7 +9,6 @@ struct HikeNavigationView: View {
     @StateObject private var locationService = LocationService()
     @State private var cameraPosition: MapCameraPosition = .automatic
     @State private var destinationCoordinate: CLLocationCoordinate2D?
-    @State private var currentRegion: MKCoordinateRegion?
     @State private var plans: [HikePlan] = []
     @State private var selectedPlanID: UUID?
     /// Whether the map has been framed around the user and the summit for the current hike, so later
@@ -17,7 +16,7 @@ struct HikeNavigationView: View {
     @State private var hasFramedUser = false
 
     @State private var snapshots: [HikeSnapshot] = []
-    @State private var isCapturingSnapshot = false
+    @State private var isShowingCamera = false
     @State private var snapshotErrorMessage: String?
     @State private var fullScreenSnapshot: HikeSnapshot?
 
@@ -72,15 +71,7 @@ struct HikeNavigationView: View {
                     snapshotButton
                         .padding(.horizontal, 20)
 
-                    if isCapturingSnapshot {
-                        HStack(spacing: 8) {
-                            ProgressView()
-                            Text("Capturing snapshot…")
-                                .font(.caption)
-                                .foregroundStyle(Theme.textSecondary)
-                        }
-                        .padding(.horizontal, 20)
-                    } else if let snapshotErrorMessage {
+                    if let snapshotErrorMessage {
                         Text(snapshotErrorMessage)
                             .font(.caption)
                             .foregroundStyle(Theme.textSecondary)
@@ -109,7 +100,6 @@ struct HikeNavigationView: View {
             }
             .onChange(of: selectedPlanID) { _, _ in
                 destinationCoordinate = nil
-                currentRegion = nil
                 hasFramedUser = false
                 Task {
                     await geocodeDestinationIfNeeded()
@@ -118,6 +108,10 @@ struct HikeNavigationView: View {
             }
             .fullScreenCover(item: $fullScreenSnapshot) { snapshot in
                 SnapshotViewer(snapshot: snapshot) { fullScreenSnapshot = nil }
+            }
+            .fullScreenCover(isPresented: $isShowingCamera) {
+                CameraCaptureView(onCapture: handleCapturedPhoto, onCancel: { isShowingCamera = false })
+                    .ignoresSafeArea()
             }
         }
     }
@@ -233,13 +227,12 @@ struct HikeNavigationView: View {
         Button {
             captureSnapshot()
         } label: {
-            Label("Add Snapshot", systemImage: "camera.fill")
+            Label("Take a Photo", systemImage: "camera.fill")
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
         }
         .buttonStyle(.bordered)
         .tint(Theme.accent)
-        .disabled(currentRegion == nil || isCapturingSnapshot)
     }
 
     private var snapshotGallery: some View {
@@ -308,7 +301,6 @@ struct HikeNavigationView: View {
             let coordinate = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
             let region = MKCoordinateRegion(center: coordinate, span: MKCoordinateSpan(latitudeDelta: 0.3, longitudeDelta: 0.3))
             destinationCoordinate = coordinate
-            currentRegion = region
             cameraPosition = .region(region)
             frameUserAndSummit()
             return
@@ -321,7 +313,6 @@ struct HikeNavigationView: View {
 
             let region = MKCoordinateRegion(center: coordinate, span: MKCoordinateSpan(latitudeDelta: 0.3, longitudeDelta: 0.3))
             destinationCoordinate = coordinate
-            currentRegion = region
             cameraPosition = .region(region)
             frameUserAndSummit()
         } catch {
@@ -341,33 +332,23 @@ struct HikeNavigationView: View {
     }
 
     private func captureSnapshot() {
-        guard let currentRegion else {
-            snapshotErrorMessage = "The map isn't ready yet — try again once it's loaded."
+        // False on hardware with no camera; modern Xcode Simulators report true and hand back a
+        // simulated feed instead. Guarding this rather than presenting anyway avoids
+        // `UIImagePickerController` failing to appear at all on a device that really has none.
+        guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
+            snapshotErrorMessage = "No camera is available on this device."
             return
         }
-
-        isCapturingSnapshot = true
         snapshotErrorMessage = nil
+        isShowingCamera = true
+    }
 
-        let plan = selectedPlan
-        Task {
-            do {
-                let image = try await MapSnapshotService.renderSnapshot(
-                    region: currentRegion,
-                    destinationCoordinate: destinationCoordinate,
-                    routeCoordinates: plan.routeCoordinates,
-                    routeColor: UIColor(Theme.accent)
-                )
-                isCapturingSnapshot = false
-                if let saved = HikeSnapshotStore.save(image, for: plan.id) {
-                    snapshots.insert(saved, at: 0)
-                } else {
-                    snapshotErrorMessage = "Couldn't save the snapshot."
-                }
-            } catch {
-                isCapturingSnapshot = false
-                snapshotErrorMessage = "Couldn't capture a snapshot — check your connection and try again."
-            }
+    private func handleCapturedPhoto(_ image: UIImage) {
+        isShowingCamera = false
+        if let saved = HikeSnapshotStore.save(image, for: selectedPlan.id) {
+            snapshots.insert(saved, at: 0)
+        } else {
+            snapshotErrorMessage = "Couldn't save the photo."
         }
     }
 
