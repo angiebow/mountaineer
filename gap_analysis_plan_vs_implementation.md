@@ -829,3 +829,24 @@ flow on a device.
 - **Verified:** 2 new tests (134 total) — Tokopedia's link carries `ob=5`; Amazon/REI/Backcountry links
   carry no extra parameter at all (locks in that the override is Tokopedia-only). Opened the app's exact
   generated URL live in Chrome and confirmed the sort dropdown reads "Ulasan", not "Paling Sesuai".
+
+## Point 31 — edit button moved next to the hike name; remove a hike from Calendar
+
+- **Report:** "put the edit button on Hikes tab to be on the right side of that hike plan name" and (mid-turn)
+  "also provide a button to un-add a certain hiking plan from calendar."
+- **Edit button:** was a full-width "Edit Hike Details" button below all the stat tiles. It's now a small
+  pencil button directly beside the hike's name in the hero photo — `HeroHeader` gained an optional `onEdit`
+  closure (nil everywhere else, so this doesn't affect any other use of the component, and there's only the
+  one other use — none currently, since Navigation switched to its own live-map hero).
+- **Remove from calendar:** the "already/not yet in your calendar" statement (Point 27) gets a "Remove" link
+  next to it, shown only when the hike is actually in the calendar. Tapping it confirms first ("This removes
+  the hike from your calendar. You can add it again anytime.") before deleting — `CalendarService` gained
+  `removeEvents(for:)`, sharing the same event-matching logic `isAlreadyAdded` already used so the two can't
+  disagree about what "the" event is. Deletes directly rather than reopening the native edit screen to
+  delete it there, since confirmation already happened in the alert.
+- **Verified:** full suite still green (134 tests; no new pure logic to test — this is UI wiring plus a thin
+  EventKit call already exercised in Point 26/27's verification). Simulator: the pencil button now sits
+  beside "Mount Merbabu" and opens Edit Hike; triggered the remove flow directly (bypassing the confirm
+  alert, same reasoning as Point 26 — the native calendar UI still isn't screenshottable in this simulator)
+  and confirmed the statement flipped from "Already in your calendar" back to "Not yet added" — this also
+  cleaned up the leftover test event from Point 27's verification.

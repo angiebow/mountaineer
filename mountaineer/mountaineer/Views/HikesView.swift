@@ -29,6 +29,7 @@ struct HikesView: View {
     /// app comes back from the background where the user might have changed something in Calendar.
     @State private var isPlannedInCalendar = false
     @State private var calendarStatusRevision = 0
+    @State private var isShowingRemoveCalendarConfirm = false
     @State private var weatherForecast: WeatherForecast?
     @State private var isLoadingWeather = false
     /// Only fetched once a real forecast has been ruled out for being too far out — never for
@@ -89,7 +90,8 @@ struct HikesView: View {
                         subtitle: "\(displayedPlan.location) · \(displayedPlan.formattedDate)",
                         backgroundIcon: "mountain.2.fill",
                         photo: heroImage,
-                        credit: heroCredit
+                        credit: heroCredit,
+                        onEdit: { editingPlan = displayedPlan }
                     )
 
                     GlassStatBar(
@@ -154,10 +156,7 @@ struct HikesView: View {
                         )
                     }
                     .padding(.horizontal, 20)
-
-                    editButton
-                        .padding(.horizontal, 20)
-                        .padding(.bottom, 20)
+                    .padding(.bottom, 20)
                 }
             }
             .screenBackground()
@@ -253,6 +252,12 @@ struct HikesView: View {
             } message: {
                 Text("Allow calendar access in Settings to add this hike.")
             }
+            .alert("Remove from Calendar?", isPresented: $isShowingRemoveCalendarConfirm) {
+                Button("Remove", role: .destructive) { removeFromCalendar() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This removes the hike from your calendar. You can add it again anytime.")
+            }
             .sheet(isPresented: $isAddingToCalendar) {
                 if let pendingCalendarEvent {
                     CalendarEventEditView(event: pendingCalendarEvent, eventStore: calendarService.eventStore) {
@@ -323,12 +328,25 @@ struct HikesView: View {
     }
 
     private var calendarStatusLabel: some View {
-        Label(
-            isPlannedInCalendar ? "Already in your calendar" : "Not yet added to your calendar",
-            systemImage: isPlannedInCalendar ? "checkmark.circle.fill" : "circle"
-        )
-        .font(.caption)
-        .foregroundStyle(isPlannedInCalendar ? Theme.accent : Theme.textSecondary)
+        HStack(spacing: 8) {
+            Label(
+                isPlannedInCalendar ? "Already in your calendar" : "Not yet added to your calendar",
+                systemImage: isPlannedInCalendar ? "checkmark.circle.fill" : "circle"
+            )
+            .font(.caption)
+            .foregroundStyle(isPlannedInCalendar ? Theme.accent : Theme.textSecondary)
+
+            if isPlannedInCalendar {
+                Button {
+                    isShowingRemoveCalendarConfirm = true
+                } label: {
+                    Text("Remove")
+                        .font(.caption.weight(.semibold))
+                        .underline()
+                        .foregroundStyle(Theme.textSecondary)
+                }
+            }
+        }
     }
 
     private var weatherUnavailableReason: String {
@@ -412,6 +430,13 @@ struct HikesView: View {
             pendingCalendarEvent = calendarService.makeEvent(for: displayedPlan)
             isAddingToCalendar = true
         }
+    }
+
+    /// Deletes the hike's event outright rather than reopening the native edit screen to delete it
+    /// there — the user already confirmed once, in the alert that triggers this.
+    private func removeFromCalendar() {
+        calendarService.removeEvents(for: displayedPlan)
+        calendarStatusRevision += 1
     }
 
     /// The Length tile's caption: which route the number describes when it came from one.
@@ -513,18 +538,6 @@ struct HikesView: View {
         // So the row isn't clipped to the VStack's leading edge and the first/last chip still
         // gets its full shadow-free background against the screen edge.
         .padding(.vertical, 2)
-    }
-
-    private var editButton: some View {
-        Button {
-            editingPlan = displayedPlan
-        } label: {
-            Label("Edit Hike Details", systemImage: "pencil")
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 6)
-        }
-        .buttonStyle(.bordered)
-        .tint(Theme.accent)
     }
 
     /// Floats next to the assistant button rather than sitting in the scrollable content, so it's

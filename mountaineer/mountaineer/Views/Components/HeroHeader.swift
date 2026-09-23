@@ -9,6 +9,9 @@ struct HeroHeader: View {
     var photo: UIImage? = nil
     /// Who to credit for `photo`, shown as a small caption (a link when it has a URL).
     var credit: HikePhotoCredit? = nil
+    /// When set, a small edit button appears to the right of `title`. Nil (the default) hides it —
+    /// `HikesView` is the only caller that needs it.
+    var onEdit: (() -> Void)? = nil
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
@@ -37,10 +40,23 @@ struct HeroHeader: View {
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                Text(title)
-                    .font(.system(size: 30, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white)
-                    .lineLimit(2)
+                HStack(spacing: 10) {
+                    Text(title)
+                        .font(.system(size: 30, weight: .bold, design: .rounded))
+                        .foregroundStyle(.white)
+                        .lineLimit(2)
+
+                    if let onEdit {
+                        Button(action: onEdit) {
+                            Image(systemName: "pencil")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.white)
+                                .frame(width: 32, height: 32)
+                                .background(.white.opacity(0.18), in: Circle())
+                        }
+                        .accessibilityLabel("Edit Hike Details")
+                    }
+                }
                 Text(subtitle)
                     .font(.subheadline)
                     .foregroundStyle(.white.opacity(0.75))

@@ -37,13 +37,34 @@ final class CalendarService: ObservableObject {
     /// "already in your calendar" statement on the Hikes tab. Checked without prompting for access:
     /// an undetermined or declined status just reads as "not yet added", same as not having checked.
     func isAlreadyAdded(_ plan: HikePlan) -> Bool {
-        guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else { return false }
+        !matchingEvents(for: plan).isEmpty
+    }
+
+    /// Removes every event this app would recognize as `plan`'s calendar entry — normally just the
+    /// one the user saved from `makeEvent`, but if they somehow added it twice this clears both
+    /// rather than leaving a stray one the "already in your calendar" check would still find.
+    /// Returns whether anything was actually removed.
+    @discardableResult
+    func removeEvents(for plan: HikePlan) -> Bool {
+        let matches = matchingEvents(for: plan)
+        for event in matches {
+            try? eventStore.remove(event, span: .thisEvent)
+        }
+        return !matches.isEmpty
+    }
+
+    /// Every event on `plan`'s summit day whose title matches what this app would have given it —
+    /// shared by `isAlreadyAdded` and `removeEvents` so they agree on what "the" event is. Never
+    /// prompts for access: an undetermined or declined status just finds nothing, same as not
+    /// having checked.
+    private func matchingEvents(for plan: HikePlan) -> [EKEvent] {
+        guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else { return [] }
 
         let start = Calendar.current.startOfDay(for: plan.date)
-        guard let end = Calendar.current.date(byAdding: .day, value: 1, to: start) else { return false }
+        guard let end = Calendar.current.date(byAdding: .day, value: 1, to: start) else { return [] }
 
         let predicate = eventStore.predicateForEvents(withStart: start, end: end, calendars: nil)
-        return eventStore.events(matching: predicate).contains { $0.title == Self.title(for: plan) }
+        return eventStore.events(matching: predicate).filter { $0.title == Self.title(for: plan) }
     }
 
     static func title(for plan: HikePlan) -> String {
