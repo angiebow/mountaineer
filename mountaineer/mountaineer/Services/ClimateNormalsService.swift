@@ -20,7 +20,14 @@ struct ClimateNormal: Equatable {
 /// no capability to enable) — chosen over WeatherKit's own iOS 18+ climatology corner because that
 /// API is thin on documentation and untested against real data, where Open-Meteo's archive is
 /// well-documented and this app already has precedent using it.
-enum ClimateNormalsService {
+///
+/// `nonisolated`: the project defaults every type to `@MainActor`, but `summarize` below does real
+/// work — thousands of `Calendar` computations over 15 years of daily data — and running that on
+/// the main actor after the network `await` returned was freezing the UI for however long it took,
+/// blocking every other button and tab until it finished. Nothing here touches UI state, so there's
+/// no reason it needs the main actor at all; `nonisolated` runs the whole thing on a background
+/// thread instead, `await`ed from `HikesView` like any other async call.
+nonisolated enum ClimateNormalsService {
     private static let archiveEndpoint = URL(string: "https://archive-api.open-meteo.com/v1/archive")!
     /// Full calendar years of history to average over. Ending last year, not this one, so the
     /// window is stable regardless of when it's queried, and safely clear of ERA5's few-day
@@ -33,13 +40,16 @@ enum ClimateNormalsService {
     /// Above this many millimeters in a day, it counts as a "rainy day" for `rainyDayChance`.
     private static let rainyDayThresholdMillimeters = 1.0
 
-    private static let dateFormatter: DateFormatter = {
+    /// A fresh instance per call, not a shared one: `DateFormatter` isn't documented as safe for
+    /// concurrent use from multiple threads, and now that this service runs off the main actor,
+    /// two hikes' fetches really could overlap on different threads.
+    private static func makeDateFormatter() -> DateFormatter {
         let formatter = DateFormatter()
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.dateFormat = "yyyy-MM-dd"
         formatter.timeZone = TimeZone(identifier: "UTC")
         return formatter
-    }()
+    }
 
     static func fetchTypicalConditions(latitude: Double, longitude: Double, date: Date, now: Date = Date()) async -> ClimateNormal? {
         let calendar = Calendar(identifier: .gregorian)
@@ -61,6 +71,7 @@ enum ClimateNormalsService {
     }
 
     private static func requestURL(latitude: Double, longitude: Double, startDate: Date, endDate: Date) -> URL? {
+        let dateFormatter = makeDateFormatter()
         var components = URLComponents(url: archiveEndpoint, resolvingAgainstBaseURL: false)
         components?.queryItems = [
             URLQueryItem(name: "latitude", value: String(latitude)),
@@ -76,6 +87,7 @@ enum ClimateNormalsService {
     /// The pure, testable part: averages whichever of the archive's days fall within `dayWindow`
     /// of `date`'s month and day, regardless of which year they're actually from.
     static func summarize(_ response: ArchiveResponse, around date: Date, calendar: Calendar = Calendar(identifier: .gregorian)) -> ClimateNormal? {
+        let dateFormatter = makeDateFormatter()
         let target = calendar.dateComponents([.month, .day], from: date)
         guard let targetMonth = target.month, let targetDay = target.day else { return nil }
 
@@ -83,7 +95,7 @@ enum ClimateNormalsService {
             guard let sampleDate = dateFormatter.date(from: response.daily.time[index]) else { return false }
             let sample = calendar.dateComponents([.month, .day], from: sampleDate)
             guard let month = sample.month, let day = sample.day else { return false }
-            return isWithinWindow(month: month, day: day, targetMonth: targetMonth, targetDay: targetDay)
+            return isWithinWindow(month: month, day: day, targetMonth: targetMonth, targetDay: targetDay, calendar: calendar)
         }
 
         let highs = indices.compactMap { response.daily.temperatureMax[safe: $0] ?? nil }
@@ -110,8 +122,13 @@ enum ClimateNormalsService {
     /// Whether `(month, day)` falls within `dayWindow` days of `(targetMonth, targetDay)`, measured
     /// as a day-of-year distance that wraps around the New Year (late December is "close to" early
     /// January) rather than comparing month/day as if they were a straight number line.
-    static func isWithinWindow(month: Int, day: Int, targetMonth: Int, targetDay: Int) -> Bool {
-        guard let sample = dayOfYear(month: month, day: day), let target = dayOfYear(month: targetMonth, day: targetDay) else {
+    ///
+    /// `calendar` is reused from the caller rather than constructed fresh here: `summarize` calls
+    /// this once per sampled day — up to several thousand times per fetch — and constructing a new
+    /// `Calendar` that many times added up to real, measurable time on top of the date math itself.
+    static func isWithinWindow(month: Int, day: Int, targetMonth: Int, targetDay: Int, calendar: Calendar = Calendar(identifier: .gregorian)) -> Bool {
+        guard let sample = dayOfYear(month: month, day: day, calendar: calendar),
+              let target = dayOfYear(month: targetMonth, day: targetDay, calendar: calendar) else {
             return false
         }
         let diff = abs(sample - target)
@@ -120,8 +137,7 @@ enum ClimateNormalsService {
 
     /// Day-of-year for a month/day pair, using a fixed non-leap reference year so Feb 29 (from a
     /// `date` in a leap year) resolves to a nearby, valid day instead of failing to parse.
-    private static func dayOfYear(month: Int, day: Int) -> Int? {
-        let calendar = Calendar(identifier: .gregorian)
+    private static func dayOfYear(month: Int, day: Int, calendar: Calendar) -> Int? {
         let resolvedDay = (month == 2 && day == 29) ? 28 : day
         guard let date = calendar.date(from: DateComponents(year: 2001, month: month, day: resolvedDay)) else { return nil }
         return calendar.ordinality(of: .day, in: .year, for: date)

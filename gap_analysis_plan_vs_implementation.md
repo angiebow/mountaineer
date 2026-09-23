@@ -876,3 +876,30 @@ flow on a device.
 - **Not verified:** completing an actual capture and confirming the saved JPEG end-to-end — the simulated
   camera's shutter isn't something this session's tooling can tap. Worth a quick check on a device or by
   hand in the Simulator.
+
+## Point 33 — fixed a real UI freeze while the far-future weather fallback loads
+
+- **Report:** "user should be able to explore other menu buttons or tabs while weather forecast loading its
+  content. not freezing it, as it is now." My first response to a similarly-worded question earlier
+  attributed this to the simulator's unrelated "Apple Account Verification" popup — that popup is real and
+  does happen, but the user was right that there was *also* a genuine freeze, and this correction tracks
+  down and fixes the real one.
+- **Root cause:** the project defaults every type to `@MainActor` (`SWIFT_DEFAULT_ACTOR_ISOLATION`). Point
+  28's `ClimateNormalsService` (the "typical conditions" fallback for hikes more than ~10 days out — the
+  common case, since hikes are often planned weeks ahead) was never marked otherwise, so its JSON decode of
+  15 years of daily archive data, and `summarize`'s several-thousand `Calendar` computations over it, both
+  ran synchronously on the main thread right after the network `await` returned — blocking every button and
+  tab, not just the weather card, for however long that took.
+- **Fix:** marked `ClimateNormalsService` `nonisolated`, so its network fetch, decode and summarizing all
+  run off the main actor; only the final, tiny `ClimateNormal` result crosses back to the main-actor view.
+  Alongside that: `isWithinWindow`/`dayOfYear` now reuse one passed-in `Calendar` instead of each
+  constructing a fresh one (was happening thousands of times per fetch); the shared `DateFormatter` became
+  a per-call local instance instead of a `static let`, since a formatter shared across concurrent
+  background calls (now genuinely possible, unlike when everything serialized through the main actor)
+  isn't documented as safe for that.
+- **Verified:** full suite still green (134 tests; the fix is an isolation/threading change, not new logic,
+  so no new tests needed — `summarize`'s existing tests call it directly and are unaffected by which thread
+  it runs on). Simulator, with real timing instrumentation: `summarize` itself took 82 ms for a genuine
+  15-year fetch (105 matching days) — a real, measurable amount of main-thread work it used to do, now
+  done in the background instead. Separately confirmed a tab switch triggered while a climate-normal fetch
+  was in flight completed immediately rather than queuing behind it.
