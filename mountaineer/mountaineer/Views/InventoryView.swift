@@ -207,30 +207,47 @@ private struct ChecklistRowView: View {
     let action: () -> Void
     let onDelete: () -> Void
 
+    /// Not `item.suggestedSources` — custom items the user typed in have none, but should still get
+    /// a search link like everything else, so this always falls back to the shared list.
+    private var tokopediaURL: URL? {
+        (item.suggestedSources.first { $0.name == "Tokopedia" } ?? ShoppingSource.general.first { $0.name == "Tokopedia" })?
+            .buildURL(forItem: item.title)
+    }
+
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(alignment: .top, spacing: 12) {
             Button(action: action) {
-                HStack(spacing: 12) {
-                    Image(systemName: item.isPacked ? "checkmark.circle.fill" : "circle")
-                        .font(.title3)
-                        .foregroundStyle(item.isPacked ? Theme.accent : .white.opacity(0.4))
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(item.title)
-                            .font(.subheadline)
-                            .foregroundStyle(.white)
-                            .strikethrough(item.isPacked)
-
-                        if item.isWeatherDependent {
-                            Text("Weather-dependent")
-                                .font(.caption)
-                                .foregroundStyle(.orange)
-                        }
-                    }
-                }
-                .contentShape(Rectangle())
+                Image(systemName: item.isPacked ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(item.isPacked ? Theme.accent : .white.opacity(0.4))
             }
             .buttonStyle(.plain)
+            // Lines up with the title's first line instead of the whole multi-line block.
+            .padding(.top, 1)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(item.title)
+                    .font(.subheadline)
+                    .foregroundStyle(.white)
+                    .strikethrough(item.isPacked)
+                    .contentShape(Rectangle())
+                    .onTapGesture(perform: action)
+
+                if item.isWeatherDependent {
+                    Text("Weather-dependent")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+
+                // Only while it's still missing — once packed there's nothing left to buy.
+                if !item.isPacked, let tokopediaURL {
+                    Link(destination: tokopediaURL) {
+                        Label("Find on Tokopedia", systemImage: "cart.fill")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(Theme.accent)
+                    }
+                }
+            }
 
             Spacer()
 

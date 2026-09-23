@@ -1,5 +1,6 @@
 import SwiftUI
 import CoreLocation
+import EventKit
 import UIKit
 
 struct HikesView: View {
@@ -20,10 +21,25 @@ struct HikesView: View {
     /// Which hike the slider has picked. Nil until the user touches it, which leaves `displayedPlan`
     /// on the primary plan.
     @State private var selectedPlanID: UUID?
+    @State private var isAddingToCalendar = false
+    @State private var pendingCalendarEvent: EKEvent?
+    @State private var isShowingCalendarAccessAlert = false
+    /// Whether the displayed hike already has a matching event in the calendar, for the statement
+    /// under the countdown card. Bumping this re-checks — after the calendar sheet closes, or the
+    /// app comes back from the background where the user might have changed something in Calendar.
+    @State private var isPlannedInCalendar = false
+    @State private var calendarStatusRevision = 0
+    @State private var weatherForecast: WeatherForecast?
+    @State private var isLoadingWeather = false
+    /// Only fetched once a real forecast has been ruled out for being too far out — never for
+    /// missing coordinates or a past date, where a "typical conditions" number wouldn't help either.
+    @State private var climateNormal: ClimateNormal?
+    @State private var isLoadingClimateNormal = false
 
     @StateObject private var healthService: HealthService
     @StateObject private var locationService: LocationService
     @StateObject private var assistant: HikeAssistantService
+    @StateObject private var calendarService = CalendarService()
     @State private var draftText = ""
 
     private var primaryPlan: HikePlan {
@@ -79,11 +95,26 @@ struct HikesView: View {
                     GlassStatBar(
                         value: daysUntilText,
                         label: "Days Until Summit",
-                        icon: "calendar"
+                        icon: "calendar.badge.plus",
+                        onTap: calendarTapAction
                     )
                     .padding(.horizontal, 20)
                     .offset(y: -32)
                     .padding(.bottom, -32)
+
+                    if isDisplayedPlanSaved {
+                        calendarStatusLabel
+                            .padding(.horizontal, 24)
+                    }
+
+                    WeatherCard(
+                        forecast: weatherForecast,
+                        isLoadingForecast: isLoadingWeather,
+                        climateNormal: climateNormal,
+                        isLoadingClimateNormal: isLoadingClimateNormal,
+                        unavailableReason: weatherUnavailableReason
+                    )
+                    .padding(.horizontal, 20)
 
                     HStack(spacing: 12) {
                         StatTile(
@@ -126,21 +157,18 @@ struct HikesView: View {
 
                     editButton
                         .padding(.horizontal, 20)
-
-                    if plans.count > 1 {
-                        otherJourneys
-                            .padding(.horizontal, 20)
-                    }
-
-                    addHikeButton
-                        .padding(.horizontal, 20)
                         .padding(.bottom, 20)
                 }
             }
             .screenBackground()
             .contentMargins(.bottom, 72, for: .scrollContent)
             .overlay(alignment: .bottomTrailing) {
-                assistantButton
+                HStack(spacing: 12) {
+                    addHikeButton
+                    assistantButton
+                }
+                .padding(.trailing, 20)
+                .padding(.bottom, 12)
             }
             .navigationTitle("Hikes")
             .navigationBarTitleDisplayMode(.inline)
@@ -166,6 +194,24 @@ struct HikesView: View {
             .task(id: DurationTaskKey(planID: displayedPlan.id, isSaved: isDisplayedPlanSaved, hours: storedDurationHours, isSettled: isPaceSettled)) {
                 saveDurationEstimate()
             }
+            .task(id: LookupTaskKey(planID: displayedPlan.id, isSaved: isDisplayedPlanSaved, revision: photoRevision)) {
+                guard isDisplayedPlanSaved else { weatherForecast = nil; climateNormal = nil; return }
+                isLoadingWeather = true
+                weatherForecast = await WeatherService.fetchForecast(for: displayedPlan)
+                isLoadingWeather = false
+
+                climateNormal = nil
+                guard weatherForecast == nil, let latitude = displayedPlan.latitude, let longitude = displayedPlan.longitude,
+                      WeatherService.daysAhead(of: displayedPlan.date) > WeatherService.maxDaysAheadToRequest else {
+                    return
+                }
+                isLoadingClimateNormal = true
+                climateNormal = await ClimateNormalsService.fetchTypicalConditions(latitude: latitude, longitude: longitude, date: displayedPlan.date)
+                isLoadingClimateNormal = false
+            }
+            .task(id: CalendarStatusKey(planID: displayedPlan.id, isSaved: isDisplayedPlanSaved, revision: calendarStatusRevision)) {
+                isPlannedInCalendar = isDisplayedPlanSaved && calendarService.isAlreadyAdded(displayedPlan)
+            }
             .task {
                 if healthService.authorizationState == .authorized {
                     await healthService.fetchRecentActivity()
@@ -176,6 +222,8 @@ struct HikesView: View {
                 if newPhase == .active {
                     plans = HikeStore.loadPlans()
                     pendingHike = PendingHikeStore.load()
+                    // The user may have added or removed the event from the Calendar app itself.
+                    calendarStatusRevision += 1
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: HikeStore.plansDidChangeNotification)) { _ in
@@ -194,6 +242,27 @@ struct HikesView: View {
                 }
             } message: {
                 Text(durationEstimate.map { DurationEstimator.explanation(for: $0, healthConnected: healthService.authorizationState == .authorized) } ?? "")
+            }
+            .alert("Calendar Access Needed", isPresented: $isShowingCalendarAccessAlert) {
+                Button("Open Settings") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) {
+                        UIApplication.shared.open(url)
+                    }
+                }
+                Button("Not now", role: .cancel) {}
+            } message: {
+                Text("Allow calendar access in Settings to add this hike.")
+            }
+            .sheet(isPresented: $isAddingToCalendar) {
+                if let pendingCalendarEvent {
+                    CalendarEventEditView(event: pendingCalendarEvent, eventStore: calendarService.eventStore) {
+                        isAddingToCalendar = false
+                        // Saved, cancelled or deleted all change whether it's "already in the
+                        // calendar" now, so re-check rather than assume it was saved.
+                        calendarStatusRevision += 1
+                    }
+                    .ignoresSafeArea()
+                }
             }
             .sheet(item: $editingPlan) { plan in
                 EditHikePlanView(plan: plan) { updated in
@@ -247,6 +316,25 @@ struct HikesView: View {
         let isSettled: Bool
     }
 
+    private struct CalendarStatusKey: Hashable {
+        let planID: UUID
+        let isSaved: Bool
+        let revision: Int
+    }
+
+    private var calendarStatusLabel: some View {
+        Label(
+            isPlannedInCalendar ? "Already in your calendar" : "Not yet added to your calendar",
+            systemImage: isPlannedInCalendar ? "checkmark.circle.fill" : "circle"
+        )
+        .font(.caption)
+        .foregroundStyle(isPlannedInCalendar ? Theme.accent : Theme.textSecondary)
+    }
+
+    private var weatherUnavailableReason: String {
+        WeatherService.unavailableReason(forDate: displayedPlan.date, hasCoordinates: displayedPlan.latitude != nil)
+    }
+
     private var durationEstimate: DurationEstimate? {
         DurationEstimator.estimate(
             lengthKilometers: displayedPlan.lengthKilometers,
@@ -297,6 +385,12 @@ struct HikesView: View {
         plans = HikeStore.loadPlans()
     }
 
+    /// Nil for the unsaved demo plan shown when there are no real hikes yet — nothing to add.
+    private var calendarTapAction: (() -> Void)? {
+        guard isDisplayedPlanSaved else { return nil }
+        return { addToCalendar() }
+    }
+
     /// Opens the Navigation tab, which shows where the user is against this hike's summit. That
     /// needs location access, so ask now if it hasn't been asked yet instead of leaving the user to
     /// find the button there.
@@ -305,6 +399,19 @@ struct HikesView: View {
             locationService.requestAuthorization()
         }
         onOpenNavigation()
+    }
+
+    /// Requests calendar access if needed, then hands Apple's own event-edit screen an unsaved
+    /// event for the displayed hike's summit day — nothing is written until the user saves it there.
+    private func addToCalendar() {
+        Task {
+            guard await calendarService.requestAccess() else {
+                isShowingCalendarAccessAlert = true
+                return
+            }
+            pendingCalendarEvent = calendarService.makeEvent(for: displayedPlan)
+            isAddingToCalendar = true
+        }
     }
 
     /// The Length tile's caption: which route the number describes when it came from one.
@@ -371,8 +478,6 @@ struct HikesView: View {
             .shadow(color: .black.opacity(0.35), radius: 8, y: 4)
         }
         .accessibilityLabel("Ask the assistant")
-        .padding(.trailing, 20)
-        .padding(.bottom, 12)
     }
 
     private var daysUntilText: String {
@@ -410,62 +515,6 @@ struct HikesView: View {
         .padding(.vertical, 2)
     }
 
-    private var otherJourneys: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Other journeys")
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(.white)
-
-            // Everything except the primary card above, in HikeStore's chronological order
-            // — which includes hikes that have already passed, so nothing is hidden.
-            ForEach(plans.filter { $0.id != displayedPlan.id }) { journey in
-                Button {
-                    editingPlan = journey
-                } label: {
-                    journeyRow(journey)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-
-    private func journeyRow(_ journey: HikePlan) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(journey.name)
-                        .font(.headline)
-                        .foregroundStyle(.white)
-                    Text("\(journey.location) · \(journey.formattedDate)")
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.textSecondary)
-                }
-
-                Spacer()
-
-                Image(systemName: "chevron.right")
-                    .font(.caption)
-                    .foregroundStyle(Theme.textSecondary)
-            }
-
-            HStack(spacing: 16) {
-                journeyDetail(icon: "mountain.2.fill", text: journey.formattedHeight)
-                journeyDetail(icon: "point.topleft.down.curvedto.point.bottomright.up", text: journey.formattedLength)
-                journeyDetail(icon: "location.fill", text: journey.latitude != nil ? "Navigation set" : "No navigation")
-            }
-        }
-        .darkCardStyle()
-    }
-
-    private func journeyDetail(icon: String, text: String) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: icon)
-            Text(text)
-        }
-        .font(.caption)
-        .foregroundStyle(Theme.textSecondary)
-    }
-
     private var editButton: some View {
         Button {
             editingPlan = displayedPlan
@@ -478,16 +527,21 @@ struct HikesView: View {
         .tint(Theme.accent)
     }
 
+    /// Floats next to the assistant button rather than sitting in the scrollable content, so it's
+    /// reachable from wherever the user has scrolled to.
     private var addHikeButton: some View {
         Button {
             isAddingHike = true
         } label: {
-            Label("Add a New Hike", systemImage: "plus.circle.fill")
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 6)
+            Image(systemName: "plus")
+                .font(.title2.weight(.semibold))
+                .foregroundStyle(.white)
+                .frame(width: 56, height: 56)
+                .background(Theme.cardBackgroundElevated, in: Circle())
+                .overlay(Circle().strokeBorder(.white.opacity(0.7), lineWidth: 1.5))
+                .shadow(color: .black.opacity(0.35), radius: 8, y: 4)
         }
-        .buttonStyle(.borderedProminent)
-        .tint(Theme.accent)
+        .accessibilityLabel("Add a new hike")
     }
 }
 

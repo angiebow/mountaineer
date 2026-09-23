@@ -32,4 +32,30 @@ struct WeatherDayMatchingTests {
     @Test func noForecastDaysGiveNoMatch() {
         #expect(WeatherService.nearestDayIndex(in: [], to: day(0)) == nil)
     }
+
+    // MARK: - Why the Hikes tab's weather card has no forecast
+
+    @Test func noCoordinatesIsCheckedFirst() {
+        // Even a hike far outside the forecast window should still lead with the more
+        // actionable "add coordinates", not a date-window explanation the user can't fix here.
+        let reason = WeatherService.unavailableReason(forDate: day(90), hasCoordinates: false, now: base)
+        #expect(reason.contains("coordinates"))
+    }
+
+    @Test func aPastHikeDateSaysSo() {
+        let reason = WeatherService.unavailableReason(forDate: day(-1), hasCoordinates: true, now: base)
+        #expect(reason.contains("passed"))
+    }
+
+    @Test func tooFarAheadNamesTheWindow() {
+        let reason = WeatherService.unavailableReason(forDate: day(11), hasCoordinates: true, now: base)
+        #expect(reason.contains("10 days"))
+    }
+
+    @Test func withinTheWindowFallsBackToAGenericReason() {
+        let reason = WeatherService.unavailableReason(forDate: day(5), hasCoordinates: true, now: base)
+        #expect(!reason.contains("coordinates"))
+        #expect(!reason.contains("passed"))
+        #expect(!reason.contains("days before"))
+    }
 }

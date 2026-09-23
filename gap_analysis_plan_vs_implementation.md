@@ -645,3 +645,167 @@ flow on a device.
   overlaid — matching the Distance tile (2.0 km) and ETA (34 min). Re-checked with the fix applied that "Apple
   Maps Legal" is no longer clipped by the stat bar. Full suite still green (112 tests; no new ones — this is
   view restructuring, and the map's own logic was already covered).
+
+## Point 24 — Other Journeys removed; Add a New Hike is now a floating button next to the assistant
+
+- **Report:** "since we already got the plan switcher at the top of the Hikes tab, get rid of the Other
+  Journey list at the bottom" and (mid-turn) "Put the add a new hike button next to the Chat Bot button".
+- **Other Journeys:** removed. It listed every hike besides the displayed one, each tappable straight to
+  Edit — now redundant with the top slider (Point 21), which already switches between hikes; getting to any
+  hike's Edit sheet is a tap on the slider chip plus a tap on "Edit Hike Details" instead of one tap, in
+  exchange for one less section on the page.
+- **Add a New Hike:** was a full-width button at the bottom of the scrollable content, easy to lose track of
+  once there's enough on the page to scroll past it. It's now a floating circular "+" button that sits next
+  to the assistant's sparkle button, both pinned above the tab bar regardless of scroll position — same
+  treatment, so it's reachable from anywhere on the page.
+- **Verified:** full suite still green (112 tests; no logic changed, just which views are on screen).
+  Simulator: Other Journeys confirmed gone with a second hike present (the slider is the only way to see it
+  now); the "+" button sits beside the sparkle button above the tab bar and opens Add Hike.
+
+## Point 25 — Tokopedia shopping links for items not yet acquired
+
+- **Report:** "add Tokopedia e-commerce link to display related products for each item not yet acquired on
+  the Inventory tab".
+- **Found already in place:** tapping a missing item in "Items to acquire" already opened a "Find Item"
+  screen with a "Where to buy" list of search links (`EcommerceNavigationView`), built from
+  `ShoppingSource.general` — a list shared by every packing item and by the assistant's `findProduct` tool.
+  It only had Amazon, REI and Backcountry, none local to Indonesia (where every hike in the app is).
+- **Change:** added Tokopedia to `ShoppingSource.general`, first in the list (ahead of the international
+  retailers), since it's the most likely place a user actually buys gear from. Being shared, it appears
+  everywhere a missing item's shopping links show up — the Inventory tab's item list and the assistant's
+  "where can I buy X" tool — with no separate wiring needed.
+- **Verified:** 5 new tests (117 total): Tokopedia is present and first in the list; its link is
+  `tokopedia.com/search` with the item name as the `q` parameter; it still builds a valid URL for an item
+  name with punctuation ("Socks (multiple pairs)"); every generated packing item carries the same source list
+  in the same order. Simulator: opened a missing item's "Find Item" screen and confirmed Tokopedia is listed
+  first, above Amazon/REI/Backcountry, each reading "Search for '<item>'".
+- **Not verified:** the link was not actually opened in Safari (no live network fetch performed), only its
+  construction checked against Tokopedia's real search URL shape (`?q=<query>`).
+
+- **Follow-up:** "i still cannot see the product. it should've been displayed under each product name on the
+  inventory item list" — Point 25 as first built only put the Tokopedia link behind a tap-through to the
+  separate "Find Item" screen, reached either from "Items to acquire" further down or by drilling in; it
+  wasn't visible on the item itself. Each unpacked item in "Items by category" — the main checklist, where
+  the item names actually are — now shows a "Find on Tokopedia" link directly under its name, no navigation
+  required. Tapping the checkbox still toggles packed; the new link is its own tap target, not nested inside
+  that toggle. Custom items the user adds (which start with no shopping sources of their own) now also get
+  this link, falling back to the same shared Tokopedia source. The "Items to acquire" section and its
+  multi-retailer "Find Item" screen are unchanged and still there for the fuller list of stores.
+- **Re-verified:** same 117 tests (no new ones — this only changed how the existing link renders, not how
+  it's built). Simulator: every item under "Items by category" (Hiking boots, Moisture-wicking shirt, Hiking
+  pants or shorts, Socks, Warm layers, Hat and gloves, …) shows "Find on Tokopedia" directly beneath its name.
+
+## Point 26 — "Add to Calendar" button on the Hikes tab's days-until-summit card
+
+- **Report:** "for the counting down number in days on the Hikes tab, provide a button for user to have the
+  option to add that agenda into Apple calendar".
+- **Change:** the "Days Until Summit" card's icon is now a button (`calendar.badge.plus`). Tapping it asks
+  for calendar access if not yet granted, then opens Apple's own event-edit screen
+  (`EKEventEditViewController`, wrapped for SwiftUI) pre-filled for the hike — title "Hike: <name>", an
+  all-day event on the hike's date (the date picker that sets it never collects a time, so the event
+  doesn't invent one), location, and notes with whatever the plan knows (summit height, trail length,
+  estimated duration). Nothing is saved until the user taps Save on that native screen, so they can edit
+  or cancel first, and it ends up on whichever calendar/app (Apple Calendar, or another the user has set
+  as default) they'd normally use. Declining access shows an alert with a straight line to Settings. Not
+  offered for the unsaved demo plan shown when there are no real hikes yet.
+- **Under the hood:** `CalendarService` (requests access, builds the unsaved `EKEvent`) and
+  `CalendarEventEditView` (a thin `UIViewControllerRepresentable` around Apple's controller).
+  `GlassStatBar` — shared by all four tabs' top stat card — gained an optional `onTap` that turns its icon
+  into a button; every other tab leaves it nil and is unaffected.
+  - Hit and fixed while wiring this: a ternary (`condition ? functionReference : nil`) passed inline as the
+    `onTap` argument made the type-checker crash outright ("failed to produce diagnostic for expression").
+    Rewritten as an explicit closure (`{ addToCalendar() }`) returned from a plain `guard`, which compiles
+    cleanly — a Swift compiler limitation, not a logic bug.
+  - Needed `INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription` added to the app target's build settings
+    (both Debug and Release) — iOS refuses calendar access without it.
+- **Verified:** 2 new tests (119 total) for the one pure piece of this — the notes text includes only what
+  the plan actually knows and omits the rest. Full build and suite green. In the simulator (with calendar
+  access granted via `simctl privacy`), the system log confirms the access request completes successfully
+  each time ("Access request result: 3", "completion handler with result: YES").
+- **Not verified:** what the native event-edit screen actually looks like on screen. Screenshotting it hit
+  two problems in turn: first, the same "`ContentView` rebuilds the whole tab view" issue documented for
+  other features raced with my test trigger, tearing down the sheet mid-presentation; retried with a longer
+  delay past that rebuild. Second, once past that, the simulator's recurring "Apple Account Verification"
+  system alert (unrelated to this app, already a known nuisance in this environment) started covering the
+  whole screen at every attempt and couldn't be dismissed from the command line. The event-edit screen
+  itself is Apple's own, unmodified controller, so what's actually unverified is narrow: that it receives
+  the right event and presents at all, which the flow leading up to it (access granted, sheet requested)
+  does support.
+
+## Point 27 — "already planned" calendar statement, and a Weather card
+
+- **Report:** "also add statement whether that plan is already planned or not. also add new card to display
+  weather on that hiking time." Clarified with the user: "planned" means already added to Apple Calendar
+  (the Point 26 feature), not whether the hike's own details are filled in.
+- **Calendar statement:** a line under the Days Until Summit card — "✓ Already in your calendar" (accent,
+  filled checkmark) or "Not yet added to your calendar" (muted, empty circle). Checked without ever
+  prompting for calendar access on its own: an undetermined/declined status just reads as not-yet-added.
+  Re-checked when the calendar sheet closes (save, cancel, or delete all count, since any of them can
+  change the answer) and when the app returns to the foreground (the user may have edited or deleted the
+  event from the Calendar app itself).
+- **Weather card:** new card between the calendar statement and the Height/Length tiles, showing the
+  summit's forecast for the hike's date — temperature, conditions, rain chance, wind — from the WeatherKit
+  lookup `InventoryView` already used for the packing list, now also read here. Three states: loading, a
+  forecast, or a plain-language reason there isn't one (no summit coordinates yet, the date's passed, more
+  than ~10 days out — WeatherKit's window — or just unavailable right now), never a blank space or an
+  invented number.
+- **Under the hood:** `CalendarService.isAlreadyAdded(_:)` checks the calendar for an event with the same
+  title `makeEvent` would have given it (now a shared `CalendarService.title(for:)`, so the two can't drift
+  apart and fail to recognize each other). `WeatherService.unavailableReason(forDate:hasCoordinates:)` is a
+  new pure function so the card's message is exactly `WeatherService`'s own reasoning, not a second guess
+  at it — its window constant (`maxDaysAheadToRequest`) was made internal instead of private so both read
+  the same number.
+- **Verified:** 5 new tests (124 total) — the unavailable-reason ordering (coordinates checked before the
+  date window, past/too-far-out/in-window cases) and that `title(for:)` is what both `makeEvent` and
+  `isAlreadyAdded` agree on. Simulator: the statement read "Not yet added…"; saved a real event directly via
+  `EKEventStore` (bypassing the native edit screen, which the same environment issue from Point 26 still
+  blocks screenshotting) and the statement flipped to "Already in your calendar" without restarting the app.
+  The weather card showed "Forecast unavailable right now." for a hike with valid coordinates and a date in
+  range — expected, since the WeatherKit capability still isn't enabled on the App ID (flagged since Point
+  and unrelated to this card's own logic).
+- **Left over:** a test event saved directly into the simulator's local calendar during verification
+  couldn't be removed by the same route (a follow-up `EKEventStore.remove` call ran but didn't take) —
+  harmless simulator-only data, not the user's real calendar and not part of the repo, so not chased further.
+
+## Point 28 — typical conditions beyond WeatherKit's 10-day window (Open-Meteo climate normals)
+
+- **Report:** "let's use that [WeatherKit]. is it possible to predict weather far in the future? if not
+  let's look for other options?" then "use Apple WeatherKit for time close range, beyond that look for
+  Open-Meteo?" — confirmed with research: no weather service can give a real forecast much past ~10-16
+  days (WeatherKit's own window matches the app's existing `maxDaysAheadToRequest = 10`); WeatherKit does
+  have an iOS 18+ climatology corner but it's thin on documentation and unverified, so — per the user's
+  choice — Open-Meteo's free, no-key historical archive is used instead for the far-future case.
+- **Change:** the Weather card now falls back, only once a live WeatherKit forecast has been ruled out
+  specifically for being too far out (never for missing coordinates or a past date), to a "typical
+  conditions" block: average high/low, how often it rained, and average wind, computed from the actual
+  weather on that calendar date (± 3 days) across the last 15 years at the summit. Clearly distinguished
+  from a real forecast — its own caption ("Typical for this time of year") and a line spelling out exactly
+  what it is ("Average of the last 15 years on this date — not a forecast"), never just a bare number that
+  could be mistaken for one.
+- **Under the hood:** `ClimateNormalsService` queries Open-Meteo's `archive-api.open-meteo.com/v1/archive`
+  (ERA5 reanalysis, 1940 onward, no API key) for 15 full calendar years in one request, then averages
+  client-side over whichever sampled days fall within 3 days of the hike's month/day — a day-of-year
+  distance that wraps correctly around the New Year (late December counts as close to early January).
+  `WeatherService` gained a shared `daysAhead(of:)` helper so the "is this too far out" question is
+  answered identically everywhere it's asked.
+- **Verified:** 8 new tests (132 total) — the window matching (near, far, wraps around New Year), averaging
+  only in-window days, the rainy-day percentage, missing/null values skipped rather than crashing, a missing
+  wind array degrading gracefully. Simulator, against the real network: a hike 27 days out (Rinjani) showed
+  "10°/3°, 48% rain, 8 km/h, Typical for this time of year, Average of the last 15 years…" — genuine
+  Open-Meteo data. A hike 7 days out (Merbabu, within WeatherKit's window) correctly did *not* fall back to
+  a climate normal, and still read "Forecast unavailable right now." (WeatherKit itself still isn't enabled).
+- **Not changed:** WeatherKit itself still needs its capability turned on for the near-term forecast to ever
+  return real data; nothing here works around that, and doesn't need to — Open-Meteo's archive needs no
+  capability or key at all, so the far-future case already works today.
+
+## Point 29 — WeatherKit is live
+
+- **Resolved:** the JWT auth failure blocking every WeatherKit request (`WDSJWTAuthenticatorServiceListener.Errors`
+  code 2, noted in Point 28) turned out to be exactly the common gotcha: WeatherKit was enabled under
+  **Capabilities** on the App ID but not separately under **App Services** on developer.apple.com — both
+  have to be on. Once the user enabled it there and refreshed the provisioning profile, the error was gone.
+- **Verified:** simulator log shows a clean request/response (`Successfully built daily forecast`) and the
+  Hikes tab's Weather card now shows a real forecast for Merbabu — 11°, Drizzle, 41% rain, 4 km/h — instead
+  of "Forecast unavailable right now." No code changes were needed; `WeatherService` was already correct.
+  This also means the packing list's weather-dependent items (rain jacket, insulated layers) now get real
+  data to work from, not just the Weather card.

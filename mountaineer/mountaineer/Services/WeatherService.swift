@@ -20,8 +20,9 @@ enum WeatherService {
     private static let logger = Logger(subsystem: "com.angiebow.tldw.mountaineer", category: "WeatherService")
 
     /// A cheap client-side cut to skip requests that can't possibly return the hike's day;
-    /// the exact cutoff is decided by what WeatherKit actually returns (see below).
-    private static let maxDaysAheadToRequest = 10
+    /// the exact cutoff is decided by what WeatherKit actually returns (see below). Not private:
+    /// the Hikes tab's weather card reads it too, to explain why a forecast isn't showing yet.
+    static let maxDaysAheadToRequest = 10
 
     static func fetchForecast(for hikePlan: HikePlan) async -> WeatherForecast? {
         guard let latitude = hikePlan.latitude,
@@ -77,9 +78,30 @@ enum WeatherService {
         return index
     }
 
-    private static func isWorthRequesting(_ date: Date) -> Bool {
+    /// Whole calendar days between `now` and `date` (negative if `date` has passed). Shared by
+    /// `isWorthRequesting`/`unavailableReason` and the Hikes tab's decision to fall back to
+    /// `ClimateNormalsService` once a hike is further out than WeatherKit's window.
+    static func daysAhead(of date: Date, now: Date = Date()) -> Int {
         let calendar = Calendar.current
-        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: Date()), to: calendar.startOfDay(for: date)).day
-        return days.map { (0...maxDaysAheadToRequest).contains($0) } ?? false
+        return calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: date)).day ?? 0
+    }
+
+    private static func isWorthRequesting(_ date: Date) -> Bool {
+        (0...maxDaysAheadToRequest).contains(daysAhead(of: date))
+    }
+
+    /// Why `fetchForecast` would return nil for a hike with this date and coordinates — the Hikes
+    /// tab's weather card shows this instead of leaving a blank space. Checked in the same order
+    /// `fetchForecast` itself would rule it out, so it never contradicts a forecast that shows up a
+    /// moment later. `hasCoordinates` rather than the coordinates themselves: nothing here needs
+    /// their value, just whether they're set.
+    static func unavailableReason(forDate date: Date, hasCoordinates: Bool, now: Date = Date()) -> String {
+        guard hasCoordinates else {
+            return "Add summit coordinates in Edit Hike to see a forecast."
+        }
+        let days = daysAhead(of: date, now: now)
+        if days < 0 { return "This hike's date has passed." }
+        if days > maxDaysAheadToRequest { return "Forecasts open up about \(maxDaysAheadToRequest) days before the hike." }
+        return "Forecast unavailable right now."
     }
 }

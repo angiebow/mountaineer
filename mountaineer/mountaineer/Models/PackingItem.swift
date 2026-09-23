@@ -35,7 +35,11 @@ struct ShoppingSource: Codable {
     /// specific applies. Shared so `HikePlan.generatePackingList` and `FindProductTool`
     /// (which builds the same kind of search links for an arbitrary spoken/typed item
     /// name, not just ones already in a generated packing list) stay in sync.
+    ///
+    /// Tokopedia first: the app's hikes are all in Indonesia, so it's the most likely place a user
+    /// actually buys gear from; the others are kept for items better sourced internationally.
     static let general: [ShoppingSource] = [
+        ShoppingSource(name: "Tokopedia", urlPath: "https://www.tokopedia.com/search", category: "Indonesia"),
         ShoppingSource(name: "Amazon", urlPath: "https://www.amazon.com/s", category: "General"),
         ShoppingSource(name: "REI", urlPath: "https://www.rei.com/s", category: "Outdoor"),
         ShoppingSource(name: "Backcountry", urlPath: "https://www.backcountry.com/s", category: "Outdoor")
