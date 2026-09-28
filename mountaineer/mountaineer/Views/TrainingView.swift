@@ -5,6 +5,9 @@ struct TrainingView: View {
     @StateObject private var healthService = HealthService()
     @State private var activeHeartRateText = ""
     @State private var recoveryHeartRateText = ""
+    /// Forces the manual step-test entry even when Health already has a recent reading —
+    /// set by the "Enter a test manually instead" escape hatch on the Health-sourced card.
+    @State private var isEnteringHRManually = false
     @State private var plans: [HikePlan] = []
     @State private var selectedPlanID: UUID?
     @State private var isShowingMethods = false
@@ -316,6 +319,60 @@ struct TrainingView: View {
                 .font(.headline)
                 .foregroundStyle(.white)
 
+            if let sample = healthService.latestHeartRateRecovery, !isEnteringHRManually {
+                healthSourcedRecovery(sample)
+            } else {
+                manualRecoveryEntry
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .darkCardStyle(cornerRadius: Theme.cornerRadiusMedium)
+    }
+
+    /// Apple Watch already runs this exact measurement after many workouts
+    /// (`heartRateRecoveryOneMinute`) — read straight in rather than asking the user to redo by
+    /// hand what their watch already recorded.
+    private func healthSourcedRecovery(_ sample: HeartRateRecoverySample) -> some View {
+        let verdict = ReadinessCalculator.recoveryVerdict(forHRR: sample.bpm)
+
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("From a workout in Apple Health, \(sample.date.formatted(date: .abbreviated, time: .omitted)).")
+                .font(.caption)
+                .foregroundStyle(Theme.textSecondary)
+
+            HStack {
+                readinessMetric(value: String(format: "%.0f", sample.bpm), label: "bpm recovered")
+                Spacer()
+                Text(verdict.rawValue)
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(color(for: verdict))
+            }
+
+            Button("Enter a test manually instead") {
+                isEnteringHRManually = true
+            }
+            .font(.caption)
+            .tint(Theme.accent)
+        }
+    }
+
+    /// The original hand-entry flow, now the fallback for when Health has nothing recent enough
+    /// (or the user asked for it anyway) — unchanged from before Health was read for this.
+    private var manualRecoveryEntry: some View {
+        let activeHR = Double(activeHeartRateText)
+        let restHR = Double(recoveryHeartRateText)
+
+        return VStack(alignment: .leading, spacing: 10) {
+            // Nothing to compute from yet — Health had no recent reading (or the card is a
+            // Health one the user chose to redo) and neither field is filled in. Says so above
+            // the form itself, rather than just showing empty fields with no result and no
+            // explanation why.
+            if activeHR == nil || restHR == nil {
+                Text("No cardio recovery data yet — take the test below to get a result.")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.textSecondary)
+            }
+
             Text("Step up and down a 12–17\" step for 15 minutes wearing a pack loaded to about 10% of your body weight. Measure your heart rate the instant you stop, then again exactly 1 minute later.")
                 .font(.caption)
                 .foregroundStyle(Theme.textSecondary)
@@ -339,7 +396,7 @@ struct TrainingView: View {
                 }
             }
 
-            if let activeHR = Double(activeHeartRateText), let restHR = Double(recoveryHeartRateText) {
+            if let activeHR, let restHR {
                 let result = ReadinessCalculator.heartRateRecovery(activeHeartRate: activeHR, oneMinuteRestHeartRate: restHR)
                 HStack {
                     readinessMetric(value: String(format: "%.0f", result.hrr), label: "bpm recovered")
@@ -349,9 +406,15 @@ struct TrainingView: View {
                         .foregroundStyle(color(for: result.verdict))
                 }
             }
+
+            if healthService.latestHeartRateRecovery != nil {
+                Button("Use my Apple Health reading instead") {
+                    isEnteringHRManually = false
+                }
+                .font(.caption)
+                .tint(Theme.accent)
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .darkCardStyle(cornerRadius: Theme.cornerRadiusMedium)
     }
 
     private var enduranceCard: some View {

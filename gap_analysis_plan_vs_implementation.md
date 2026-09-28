@@ -919,3 +919,121 @@ flow on a device.
   screenshotting the alert itself was blocked by the same recurring simulator system popup as elsewhere this
   session — so instead verified the actual deletion directly (calling the same `deleteSnapshot` the
   confirmed alert calls): snapshot count went from 1 to 0, and the file was confirmed gone from disk.
+
+## Point 35 — Siri kept showing a generic mountain list instead of resolving the one you named
+
+- **Report:** "using siri command 'Schedule a hike with Mountaineer' still only offer limited amount of
+  mountain," then, naming a specific peak: "Schedule a hike with Mountaineer to Semeru still only return to
+  the same offer of limited mountain names," and — the direction to fix it in — "improve the siri speech
+  recognition, only display mountains that similar to what user said" (rather than a fixed generic list).
+- **Found a real, testable bug, not just a guess:** `MountainDatabase`'s fuzzy matching only treats a query
+  as a confident, no-disambiguation-needed match above a 0.85 score. Normalizing "to Semeru" (rather than
+  bare "Semeru") only scored ≈0.83 — a substring match, not the exact one it really is — because the
+  leading connector word from the app's own Siri phrase (`"...to \(\.$mountain)"`) wasn't stripped the way
+  "Mount "/"Gunung " already were. That's just under the confidence bar, which is exactly the
+  "always shows a list instead of just using the mountain I said" symptom described. Confirmed directly:
+  `MountainDatabase.bestMatch(for: "to Semeru")` scored 0.83 before this fix, 1.0 (exact) after.
+- **Fix:** `normalize()` now strips leading "to "/"up "/"toward "/"towards " the same way it already strips
+  mountain-name prefixes, so a connector word Siri hands back attached to the parameter doesn't drag an
+  exact match's score down into fuzzy-match territory.
+- **Also addressed** (from the "short pick-list" clarification): the AppShortcut phrases had the bare,
+  parameter-less form ("Schedule a hike with Mountaineer") listed *first*, ahead of the versions with
+  `\(\.$mountain)` — since the bare phrase is a valid prefix of the parameterized ones, a report of Siri
+  falling back to a generic list even with a mountain named is consistent with the shorter phrase winning
+  that prefix match. Reordered so the parameterized phrases come first and outnumber the bare ones, and
+  added one more natural phrasing ("Schedule a hike to \(\.$mountain) with Mountaineer"). Separately,
+  `popular` (what Siri offers when *nothing* was said to match against at all, so there's genuinely nothing
+  to score "similar to what the user said" — that part of the request only applies once speech reaches
+  `entities(matching:)`, which was already query-dependent) used to be the curated list's first 8 entries,
+  which all happen to be Central Java — replaced with a hand-picked, geographically spread set so that
+  fallback doesn't itself read as a narrow database.
+- **Verified:** 6 new tests (140 total) — the connector-stripping fix confirmed directly for both "to" and
+  "up" phrasings (score 1.0, not ≈0.83), a bare connector word alone still matches nothing, and `popular`
+  now spans more than one region.
+- **Not verified, and can't be from here:** whether Siri actually was the one attaching that connector word,
+  and whether the phrase reordering changes what Siri's own classifier prefers — both are Apple's opaque,
+  on-device NL layer, invisible to the Simulator and this environment's tooling entirely. The `normalize()`
+  fix is real and tested regardless of the exact mechanism; the phrase changes are a well-motivated but
+  unverified mitigation. Please test "Schedule a hike with Mountaineer to Semeru" again on your device —
+  new App Shortcuts phrases sometimes take a moment (or a restart) to be picked up — and let me know if it
+  still falls back to a list.
+
+## Point 36 — show what Siri actually heard for the mountain name
+
+- **Report:** "while the user speaking for Mountaineer app. display what speech is being recorded" —
+  clarified: specifically what Siri heard for the mountain name in "Schedule a hike with Mountaineer",
+  to help tell a recognition miss from a genuinely wrong match (following on from Point 35).
+- **Change:** a hike created by Siri now shows a small "Heard: "..."" caption on the Hikes tab, under the
+  calendar-status line — the raw text Siri resolved the mountain against, not just the name it matched to.
+  Nothing shown for hikes created any other way.
+- **Under the hood:** `MountainEntity` gained `heardAs`, set from the actual query string in
+  `MountainEntityQuery.entities(matching:)` (nil for `suggestedEntities()`/re-resolving by id, where
+  there's genuinely nothing said to report). `ScheduleHikeIntent` carries it onto the saved `HikePlan` as
+  a new `siriHeardText` field, decoded the same backward-compatible way every other field added after this
+  struct's first release is (`decodeIfPresent`, defaults to nil).
+- **Found and fixed a real, separate, pre-existing bug while testing this:** two of the new tests failed
+  intermittently — not because of anything new, but because `rankedMatches` sorted ties (two mountains
+  scoring exactly the same) by `Dictionary` iteration order, which is randomized per process launch. A
+  real case exists in the data: "Gunung Semen" (an unrelated 2945m peak) lists "Gunung Semeru" as one of
+  its own gazetteer-sourced aliases, so "Semeru" scores an exact 1.0 tie against it *and* the real,
+  curated Mount Semeru — correct about half the time, silently wrong the other half, entirely independent
+  of Point 35's connector-word fix. Now broken deterministically: curated entries win ties over gazetteer
+  ones, with alphabetical order as a final tiebreak so the result never depends on process state again.
+- **Verified:** 3 new tests for this feature (`heardAs` plumbing) plus the tie-break fix, for 143 total.
+  The tie-break fix specifically was run across 4 separate fresh `xcodebuild test` processes (each with
+  its own random hash seed) to confirm it's genuinely deterministic now, not just lucky. Simulator: seeded
+  a plan with `siriHeardText` set directly (real Siri voice can't be exercised outside a device) and
+  confirmed "Heard: "to Semeru"" renders correctly under the calendar status line.
+
+- **Follow-up fix:** while re-checking this after the user reported it was still happening, found the
+  previous edit had itself added a phrase with the mountain name sandwiched between two required words
+  ("Schedule a hike to \(\.$mountain) with Mountaineer") — the exact shape this same file's own comment
+  already documented as tested and failing on-device ("...to $mountain with mountaineer... failed to
+  extract unfamiliar/foreign mountain names at all"). Removed it; the phrase list now only has the
+  trailing-parameter shapes already confirmed to work. Full suite still green (143 tests).
+- **Still open:** the user reports the same symptom persists even after these fixes. `MountainDatabase`'s
+  matching is now verified correct and deterministic by extensive testing — if Siri is still showing a
+  generic list for "Semeru" or "Merbabu", the most likely explanations are (a) the device hasn't been
+  rebuilt with this code yet, or (b) Siri's own speech-to-parameter binding isn't reaching
+  `entities(matching:)` at all, which needs a live Console.app capture on-device to diagnose further —
+  nothing else here is checkable from this environment.
+
+## Point 37 — Cardio Recovery Test reads from Apple Health first
+
+- **Report:** "for cardio recovery test, try retrieve from Apple health first, if not then prompt user to
+  input it manually."
+- **Change:** Apple Watch already runs this exact measurement automatically after many workouts —
+  `HKQuantityTypeIdentifier.heartRateRecoveryOneMinute`, the drop in bpm one minute after exertion, which
+  is precisely what this card's step test measures by hand. The Cardio Recovery Test card now checks for a
+  reading from the last 30 days first; if there's one, it shows that directly ("From a workout in Apple
+  Health, \<date>. \<n> bpm recovered · \<verdict>") with an "Enter a test manually instead" link for a
+  fresh test. Only when there's nothing recent does it fall back to today's manual two-field entry — which
+  also gained a "Use my Apple Health reading instead" link back, when applicable.
+- **Under the hood:** `HealthService` reads the new type and fetches the most recent sample the same way
+  it already fetches resting heart rate. `ReadinessCalculator.recoveryVerdict(forHRR:)` factors the
+  existing verdict bands out of `heartRateRecovery(activeHeartRate:oneMinuteRestHeartRate:)` so a
+  Health-sourced value (already the recovery number itself, no active/rest split to derive it from) reads
+  into the same Ready/Borderline/Not Ready bands without duplicating the thresholds.
+- **Verified:** 144 tests pass (1 new, for the extracted verdict bands). Simulator: HealthKit access can't
+  be granted from the CLI (a standing limitation this session already hit for other Health features), so
+  checked both branches concretely — confirmed the fallback renders the unchanged manual-entry form
+  exactly as before when Health has nothing, then injected a fake 28bpm/2-days-ago reading directly and
+  confirmed the Health-sourced view renders correctly ("28 bpm recovered · Borderline", dated, with the
+  manual-entry escape hatch).
+- **Not verified:** an actual live HealthKit read of `heartRateRecoveryOneMinute` end-to-end, and Apple
+  Watch's own behavior recording it (not every workout gets one — it depends on the workout type and
+  whether the user kept the watch on and stayed still for that minute). Worth a check on a real device
+  with a qualifying recent workout.
+
+## Point 38 — "no data yet" statement above the Cardio Recovery form
+
+- **Report:** "if there are no data required for Cardio Recovery Test calculation, display that statement
+  and on top of the form."
+- **Change:** when neither Health nor a manual entry has a usable reading, the manual-entry card now leads
+  with "No cardio recovery data yet — take the test below to get a result." above the instructions and the
+  input fields, instead of just showing empty fields with no explanation. It disappears the moment there's
+  a result to show (both fields filled in) — this only ever applies to the no-data state, not the
+  Health-sourced card, which always has a value by the time it's shown.
+- **Verified:** full suite still green (144 tests; pure UI wiring, no new logic to test — the condition is
+  just the same optional check the result row already used). Simulator: confirmed the statement appears
+  at the top of the card before anything is entered, above the step-test instructions.

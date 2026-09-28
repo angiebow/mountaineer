@@ -13,6 +13,11 @@ struct MountainEntity: AppEntity, Identifiable {
     let elevationMeters: Int?
     let latitude: Double?
     let longitude: Double?
+    /// The raw text Siri actually resolved this against — nil when there wasn't any (re-resolving
+    /// by id, or a `suggestedEntities()` quick pick). `ScheduleHikeIntent` carries this onto the
+    /// saved `HikePlan` so the user can see what was heard, not just what it was matched to —
+    /// useful for telling a recognition miss from a genuinely wrong-sounding name.
+    let heardAs: String?
 
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Mountain"
 
@@ -31,7 +36,8 @@ struct MountainEntity: AppEntity, Identifiable {
         region: String?,
         elevationMeters: Int? = nil,
         latitude: Double? = nil,
-        longitude: Double? = nil
+        longitude: Double? = nil,
+        heardAs: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -39,15 +45,17 @@ struct MountainEntity: AppEntity, Identifiable {
         self.elevationMeters = elevationMeters
         self.latitude = latitude
         self.longitude = longitude
+        self.heardAs = heardAs
     }
 
-    init(_ mountain: KnownMountain) {
+    init(_ mountain: KnownMountain, heardAs: String? = nil) {
         self.id = mountain.name
         self.name = mountain.name
         self.region = mountain.region
         self.elevationMeters = mountain.elevationMeters
         self.latitude = mountain.latitude
         self.longitude = mountain.longitude
+        self.heardAs = heardAs
     }
 }
 
@@ -61,10 +69,10 @@ struct MountainEntityQuery: EntityStringQuery {
         }
     }
 
-    /// Called as Siri resolves the spoken/typed name. Matches against the ~25k-entry
-    /// mountain database first (tolerating garbled dictation), then against the user's
-    /// own past hikes, and only falls back to the raw string verbatim so a genuinely new
-    /// or obscure trail never gets blocked.
+    /// Called as Siri resolves the spoken/typed name. Matches against the curated list of ~60
+    /// well-known peaks worldwide plus a ~13.8k-entry Indonesia-wide gazetteer (tolerating garbled
+    /// dictation), then against the user's own past hikes, and only falls back to the raw string
+    /// verbatim so a genuinely new or obscure trail never gets blocked.
     ///
     /// With a database this large, returning every plausible candidate would make Siri
     /// ask the user to disambiguate constantly. Instead: when one match is a clear
@@ -82,7 +90,7 @@ struct MountainEntityQuery: EntityStringQuery {
 
             let candidates = isClearWinner ? [best] : ranked
             for scored in candidates where seenNames.insert(scored.mountain.name).inserted {
-                results.append(MountainEntity(scored.mountain))
+                results.append(MountainEntity(scored.mountain, heardAs: string))
             }
         }
 
@@ -97,20 +105,21 @@ struct MountainEntityQuery: EntityStringQuery {
                     region: "From your hikes",
                     elevationMeters: pastPlan.heightMeters > 0 ? pastPlan.heightMeters : nil,
                     latitude: pastPlan.latitude,
-                    longitude: pastPlan.longitude
+                    longitude: pastPlan.longitude,
+                    heardAs: string
                 ))
             }
         }
 
         let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
         if results.isEmpty, !trimmed.isEmpty {
-            results.append(MountainEntity(id: trimmed, name: trimmed, region: nil))
+            results.append(MountainEntity(id: trimmed, name: trimmed, region: nil, heardAs: string))
         }
 
         return results
     }
 
     func suggestedEntities() async throws -> [MountainEntity] {
-        MountainDatabase.popular.map(MountainEntity.init)
+        MountainDatabase.popular.map { MountainEntity($0) }
     }
 }

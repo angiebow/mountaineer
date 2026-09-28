@@ -24,6 +24,14 @@ struct WorkoutEntry: Identifiable {
     }
 }
 
+/// A heart-rate-recovery reading Apple Watch already took after a workout — the same quantity
+/// the Readiness tab's Cardio Recovery Test measures by hand (drop in bpm one minute after
+/// exertion), read from `HKQuantityTypeIdentifier.heartRateRecoveryOneMinute` instead.
+struct HeartRateRecoverySample {
+    let bpm: Double
+    let date: Date
+}
+
 struct HealthActivitySummary {
     var stepCount: Double?
     var activeEnergyBurned: Double?
@@ -55,6 +63,10 @@ final class HealthService: ObservableObject {
     /// False until the first read of `pastHikes` has finished, so an estimate isn't saved from an
     /// empty list that only means "not loaded yet".
     @Published private(set) var pastHikesLoaded = false
+    /// The most recent heart-rate-recovery reading from a workout in the last 30 days, if Apple
+    /// Watch recorded one — read into the Cardio Recovery Test card in place of a manual entry
+    /// when it's available. Older than that isn't trusted as a current fitness signal.
+    @Published private(set) var latestHeartRateRecovery: HeartRateRecoverySample?
 
     enum AuthorizationState {
         case notRequested
@@ -70,7 +82,8 @@ final class HealthService: ObservableObject {
     private lazy var readTypes: Set<HKObjectType> = {
         var types: Set<HKObjectType> = [workoutType]
         let identifiers: [HKQuantityTypeIdentifier] = [
-            .stepCount, .activeEnergyBurned, .distanceWalkingRunning, .flightsClimbed, .restingHeartRate
+            .stepCount, .activeEnergyBurned, .distanceWalkingRunning, .flightsClimbed, .restingHeartRate,
+            .heartRateRecoveryOneMinute
         ]
         for identifier in identifiers {
             if let type = HKQuantityType.quantityType(forIdentifier: identifier) {
@@ -158,6 +171,32 @@ final class HealthService: ObservableObject {
         longestWalkDuration = await fetchLongestWalkDuration()
         pastHikes = await fetchPastHikes()
         pastHikesLoaded = true
+        latestHeartRateRecovery = await fetchLatestHeartRateRecovery()
+    }
+
+    private func fetchLatestHeartRateRecovery(daysBack: Int = 30) async -> HeartRateRecoverySample? {
+        guard let quantityType = HKQuantityType.quantityType(forIdentifier: .heartRateRecoveryOneMinute) else {
+            print("[HealthService] heartRateRecoveryOneMinute is not a valid quantity type on this OS version.")
+            return nil
+        }
+
+        let start = Calendar.current.date(byAdding: .day, value: -daysBack, to: Date()) ?? Date()
+        let predicate = HKQuery.predicateForSamples(withStart: start, end: Date(), options: .strictStartDate)
+        let sortDescriptor = NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: false)
+
+        let sample: HKQuantitySample? = await withCheckedContinuation { continuation in
+            let query = HKSampleQuery(sampleType: quantityType, predicate: predicate, limit: 1, sortDescriptors: [sortDescriptor]) { _, samples, error in
+                if let error {
+                    print("[HealthService] heart-rate-recovery query error: \(error.localizedDescription)")
+                }
+                continuation.resume(returning: (samples as? [HKQuantitySample])?.first)
+            }
+            healthStore.execute(query)
+        }
+
+        guard let sample else { return nil }
+        let bpm = sample.quantity.doubleValue(for: HKUnit.count().unitDivided(by: .minute()))
+        return HeartRateRecoverySample(bpm: bpm, date: sample.startDate)
     }
 
     private func fetchPastHikes(daysBack: Int = 365) async -> [PastHike] {

@@ -109,6 +109,11 @@ struct HikesView: View {
                             .padding(.horizontal, 24)
                     }
 
+                    if let heardText = displayedPlan.siriHeardText {
+                        siriHeardLabel(heardText)
+                            .padding(.horizontal, 24)
+                    }
+
                     WeatherCard(
                         forecast: weatherForecast,
                         isLoadingForecast: isLoadingWeather,
@@ -347,6 +352,15 @@ struct HikesView: View {
                 }
             }
         }
+    }
+
+    /// Shown only for hikes Siri created, so the user can tell what it actually heard from what
+    /// it matched that to — e.g. seeing 'Heard: "to Semeru"' next to a hike named "Mount Semeru"
+    /// makes clear the match, not the recognition, is what to double-check if it's wrong.
+    private func siriHeardLabel(_ text: String) -> some View {
+        Label("Heard: \u{201C}\(text)\u{201D}", systemImage: "waveform")
+            .font(.caption)
+            .foregroundStyle(Theme.textSecondary)
     }
 
     private var weatherUnavailableReason: String {

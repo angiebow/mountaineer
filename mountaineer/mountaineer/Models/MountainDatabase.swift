@@ -159,6 +159,15 @@ enum MountainDatabase {
     /// resolving a previously matched name back to its full record.
     private static let combined: [KnownMountain] = all + worldwide
 
+    /// Exact `.name`s of the hand-curated entries — used to break a scoring tie in favor of the
+    /// verified list over the auto-generated gazetteer. GeoNames' alternate-names data is noisy
+    /// enough that this happens for real: "Gunung Semen", an unrelated 2945m peak, lists "Gunung
+    /// Semeru" as one of its own aliases, so a query for "Semeru" scores an exact 1.0 against both
+    /// it and the real, curated Mount Semeru. Without a deterministic tiebreak, which one
+    /// `rankedMatches` returned depended on `Dictionary`'s per-process hash-seed iteration order —
+    /// correct about half the time, silently wrong the other half.
+    private static let curatedMountainNames = Set(all.map(\.name))
+
     private static let nameToMountain: [String: KnownMountain] = Dictionary(
         combined.map { ($0.name, $0) },
         uniquingKeysWith: { first, _ in first }
@@ -171,8 +180,18 @@ enum MountainDatabase {
         }
     }()
 
+    /// Shown by Siri when it asks "which mountain?" with no name to go on at all — there's
+    /// nothing said yet to match against, so unlike `entities(matching:)` this can't be
+    /// query-dependent; it's a fixed, hand-picked spread instead of `all.prefix(8)`, which was
+    /// every quick-pick option being Central Java (the curated list's first entries happen to
+    /// cluster there), reading as a much narrower database than the one behind it actually is.
+    static let popularNames = [
+        "Mount Rinjani", "Mount Semeru", "Mount Kerinci", "Mount Kinabalu",
+        "Mount Fuji", "Mount Everest", "Mount Kilimanjaro", "Aoraki Mount Cook"
+    ]
+
     static var popular: [KnownMountain] {
-        Array(all.prefix(8))
+        popularNames.compactMap { name in all.first { $0.name == name } }
     }
 
     static func mountain(named name: String) -> KnownMountain? {
@@ -189,6 +208,11 @@ enum MountainDatabase {
     /// mis-transcribed) query string. Combines substring containment with edit-distance
     /// tolerance so near-miss dictation like "goenoeng rinjani" or "mount rinjany" still
     /// resolves to the right peak.
+    ///
+    /// Sorted deterministically — by score, then curated-before-gazetteer, then name — rather
+    /// than just by score: a `Dictionary`'s iteration order isn't stable across process launches,
+    /// so without an explicit tiebreak, two candidates scoring exactly the same could come back in
+    /// either order from one run to the next. See `curatedMountainNames`' comment for a real case.
     static func rankedMatches(for query: String, limit: Int = 8) -> [ScoredMountain] {
         let normalizedQuery = normalize(query)
         guard !normalizedQuery.isEmpty else { return [] }
@@ -204,7 +228,13 @@ enum MountainDatabase {
         }
 
         return bestScoreByName
-            .sorted { $0.value > $1.value }
+            .sorted { lhs, rhs in
+                if lhs.value != rhs.value { return lhs.value > rhs.value }
+                let lhsCurated = curatedMountainNames.contains(lhs.key)
+                let rhsCurated = curatedMountainNames.contains(rhs.key)
+                if lhsCurated != rhsCurated { return lhsCurated }
+                return lhs.key < rhs.key
+            }
             .prefix(limit)
             .compactMap { name, score in nameToMountain[name].map { ScoredMountain(mountain: $0, confidence: score) } }
     }
@@ -227,9 +257,25 @@ enum MountainDatabase {
 
     // MARK: - Matching internals
 
+    /// Leading connector words Siri's phrase slots can hand back attached to the mountain name
+    /// instead of cleanly isolated — e.g. "to Semeru" for the `"...to \(\.$mountain)"` phrase in
+    /// `MountaineerShortcuts`, or "up Semeru" for the "...up \(\.$mountain)" one. Left in, "to
+    /// semeru" only matches "semeru" as a substring (score ≈0.83), not the exact match it really
+    /// is (1.0) — enough to fall under the confidence bar `MountainEntityQuery` uses to resolve
+    /// without asking the user to pick from a list, which is exactly the "always shows a
+    /// disambiguation list" symptom this was written to fix.
+    private static let leadingConnectors = ["to ", "up ", "toward ", "towards "]
+
     private static func normalize(_ string: String) -> String {
-        let folded = string.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
-        let stripped = folded
+        let folded = string.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).lowercased()
+
+        var withoutConnector = folded
+        for connector in leadingConnectors where withoutConnector.hasPrefix(connector) {
+            withoutConnector = String(withoutConnector.dropFirst(connector.count))
+            break
+        }
+
+        let stripped = withoutConnector
             .replacingOccurrences(of: "gunung ", with: "")
             .replacingOccurrences(of: "mount ", with: "")
             .replacingOccurrences(of: "mt. ", with: "")

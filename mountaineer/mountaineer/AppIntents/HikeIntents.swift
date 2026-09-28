@@ -52,7 +52,8 @@ struct ScheduleHikeIntent: AppIntent {
             heightMeters: mountain.elevationMeters ?? 0,
             lengthKilometers: 0,
             latitude: mountain.latitude,
-            longitude: mountain.longitude
+            longitude: mountain.longitude,
+            siriHeardText: mountain.heardAs
         )
 
         HikeStore.savePlan(plan)
@@ -104,19 +105,25 @@ struct MountaineerShortcuts: AppShortcutsProvider {
         AppShortcut(
             intent: ScheduleHikeIntent(),
             phrases: [
-                "Schedule a hike with \(.applicationName)",
-                "Plan my next hike with \(.applicationName)",
-                // Embedding the parameter lets the user say the mountain name in the same
-                // breath as the request — Siri's NL engine extracts that span and passes
-                // it straight to MountainEntityQuery.entities(matching:), instead of asking
-                // a separate follow-up question that was falling back to a tap-only picker.
-                // The mountain name is the LAST token in these phrases on purpose: a
-                // trailing slot with nothing after it is far more reliable for Siri's
-                // phrase parser to bound than one sandwiched between two required words
-                // (which is what "...to $mountain with mountaineer" was, and it failed to
-                // extract unfamiliar/foreign mountain names at all).
+                // Parameterized phrases listed first and outnumbering the bare ones: when the
+                // user names a mountain in the same breath, that's the more specific match and
+                // the one Siri should prefer — a bare phrase sharing the same leading words
+                // ("Schedule a hike with Mountaineer...") is a valid prefix of these, and with
+                // the bare form listed first (as it was before), a report of Siri always
+                // falling back to a generic mountain list even with a name spoken is consistent
+                // with it winning that prefix match instead. Embedding the parameter also lets
+                // Siri's NL engine extract that span and pass it straight to
+                // MountainEntityQuery.entities(matching:), instead of asking a separate
+                // follow-up question that was falling back to a tap-only picker. The mountain
+                // name is the LAST token in these phrases on purpose: a trailing slot with
+                // nothing after it is far more reliable for Siri's phrase parser to bound than
+                // one sandwiched between two required words (which is what "...to $mountain
+                // with mountaineer" was, and it failed to extract unfamiliar/foreign mountain
+                // names at all).
                 "Schedule a hike with \(.applicationName) to \(\.$mountain)",
-                "Plan a hike with \(.applicationName) up \(\.$mountain)"
+                "Plan a hike with \(.applicationName) up \(\.$mountain)",
+                "Schedule a hike with \(.applicationName)",
+                "Plan my next hike with \(.applicationName)"
                 // A bare "\(.applicationName) \(\.$mountain)" phrase (no verb) was tested
                 // twice live on-device and failed both times ("mountaineer hasn't added
                 // support for that with Siri"), regardless of what Siri thought it heard.

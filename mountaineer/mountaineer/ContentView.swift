@@ -10,6 +10,9 @@ import SwiftUI
 struct ContentView: View {
     enum AppTab: Hashable {
         case hikes, readiness, inventory, navigation
+        #if DEBUG
+        case evalHarness
+        #endif
     }
 
     @Environment(\.scenePhase) private var scenePhase
@@ -46,6 +49,17 @@ struct ContentView: View {
                     Label("Navigation", systemImage: "map.fill")
                 }
                 .tag(AppTab.navigation)
+
+            #if DEBUG
+            // CFP evaluation harness for "Pre-Execution Review and Selective Memory for
+            // On-Device Tool-Calling Agents" — compiled out of release builds, so this tab
+            // never reaches the App Store. Run on a real device with Apple Intelligence.
+            EvalHarnessView()
+                .tabItem {
+                    Label("Eval", systemImage: "flask.fill")
+                }
+                .tag(AppTab.evalHarness)
+            #endif
         }
         .id(refreshToken)
         .tint(Theme.accent)

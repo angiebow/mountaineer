@@ -315,3 +315,24 @@ struct FindProductTool: Tool {
         return "Shopping links for \"\(arguments.query)\":\n" + links.joined(separator: "\n")
     }
 }
+
+/// Wraps `AgentMemoryStore` — the cross-session half of Selective Memory. Unlike
+/// `HikeAssistantService`'s `conversationSummary` (compressed automatically by token
+/// budget, and gone once the app relaunches), a fact recorded here is an explicit choice by
+/// the model that something is worth keeping past the current conversation entirely, and
+/// persists to disk so a brand-new session on a different day still knows it.
+struct RememberFactTool: Tool {
+    let name = "rememberFact"
+    let description = "Persists a short fact about the user's gear, preferences, or recurring constraints so it's remembered in future conversations, not just this one. Only call this for something genuinely worth recalling later (e.g. gear the user already owns, a recurring physical constraint, a standing preference) — not a one-off detail about the current hike already covered by findMountain, scheduleHike, or checkReadiness."
+
+    @Generable
+    struct Arguments {
+        @Guide(description: "A short, self-contained fact worth remembering across future conversations, e.g. \"Already owns trekking poles\" or \"Prefers to avoid rain on summit day\"")
+        var fact: String
+    }
+
+    func call(arguments: Arguments) async throws -> String {
+        let wasNew = AgentMemoryStore.remember(arguments.fact)
+        return wasNew ? "Noted for future conversations: \(arguments.fact)" : "Already remembered — no change."
+    }
+}

@@ -23,6 +23,18 @@ struct ReadinessCalculatorTests {
         #expect(ReadinessCalculator.heartRateRecovery(activeHeartRate: 150, oneMinuteRestHeartRate: 131).verdict == .notReady)
     }
 
+    // `recoveryVerdict(forHRR:)` is the same bands read directly for a value Apple Watch already
+    // computed (HealthService.latestHeartRateRecovery), rather than derived from an active/rest pair.
+    @Test func recoveryVerdictForHRRMatchesTheSameBandsAsTheManualCalculation() {
+        #expect(ReadinessCalculator.recoveryVerdict(forHRR: 35) == .ready)
+        #expect(ReadinessCalculator.recoveryVerdict(forHRR: 31) == .ready)
+        #expect(ReadinessCalculator.recoveryVerdict(forHRR: 30) == .borderline)
+        #expect(ReadinessCalculator.recoveryVerdict(forHRR: 20) == .borderline)
+        #expect(ReadinessCalculator.recoveryVerdict(forHRR: 25) == .borderline)
+        #expect(ReadinessCalculator.recoveryVerdict(forHRR: 19) == .notReady)
+        #expect(ReadinessCalculator.recoveryVerdict(forHRR: 5) == .notReady)
+    }
+
     // MARK: - Trail difficulty
 
     @Test func difficultyNeedsBothDistanceAndElevationGain() {

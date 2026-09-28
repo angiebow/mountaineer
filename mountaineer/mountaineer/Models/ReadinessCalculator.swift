@@ -68,15 +68,22 @@ enum ReadinessCalculator {
     ///   - oneMinuteRestHeartRate: heart rate (bpm) measured exactly 1 minute later.
     static func heartRateRecovery(activeHeartRate: Double, oneMinuteRestHeartRate: Double) -> (hrr: Double, verdict: RecoveryVerdict) {
         let hrr = activeHeartRate - oneMinuteRestHeartRate
-        let verdict: RecoveryVerdict
+        return (hrr, recoveryVerdict(forHRR: hrr))
+    }
+
+    /// The same bands `heartRateRecovery` uses, exposed on their own so a heart-rate-recovery
+    /// value Apple Watch already computed (`HKQuantityTypeIdentifier.heartRateRecoveryOneMinute`
+    /// — the drop in bpm one minute after a workout, the same quantity this test measures by
+    /// hand) can be read straight into the same verdict without re-deriving it from a separate
+    /// active/rest pair.
+    static func recoveryVerdict(forHRR hrr: Double) -> RecoveryVerdict {
         if hrr > 30 {
-            verdict = .ready
+            return .ready
         } else if hrr < 20 {
-            verdict = .notReady
+            return .notReady
         } else {
-            verdict = .borderline
+            return .borderline
         }
-        return (hrr, verdict)
     }
 
     // MARK: - Endurance (Naismith's Rule time-to-fatigue check)

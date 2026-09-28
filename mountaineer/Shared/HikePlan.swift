@@ -28,6 +28,10 @@ struct HikePlan: Identifiable, Codable {
     /// The name of the OpenStreetMap route `lengthKilometers` and `routeCoordinates` came from, so
     /// the Hikes tab can say which route the number describes. Nil when the length was typed in.
     var routeName: String?
+    /// The raw text Siri resolved the mountain name from, when this plan was created by voice
+    /// (`ScheduleHikeIntent`) — shown on the Hikes tab so the user can tell what was actually heard
+    /// from what it got matched to. Nil for plans created any other way.
+    var siriHeardText: String?
 
     init(
         id: UUID,
@@ -45,7 +49,8 @@ struct HikePlan: Identifiable, Codable {
         latitude: Double? = nil,
         longitude: Double? = nil,
         routeCoordinates: [RouteCoordinate] = [],
-        routeName: String? = nil
+        routeName: String? = nil,
+        siriHeardText: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -63,6 +68,7 @@ struct HikePlan: Identifiable, Codable {
         self.longitude = longitude
         self.routeCoordinates = routeCoordinates
         self.routeName = routeName
+        self.siriHeardText = siriHeardText
     }
 
     // Custom decoding so hikes saved before heightMeters/lengthKilometers/latitude/longitude/
@@ -86,6 +92,7 @@ struct HikePlan: Identifiable, Codable {
         longitude = try container.decodeIfPresent(Double.self, forKey: .longitude)
         routeCoordinates = try container.decodeIfPresent([RouteCoordinate].self, forKey: .routeCoordinates) ?? []
         routeName = try container.decodeIfPresent(String.self, forKey: .routeName)
+        siriHeardText = try container.decodeIfPresent(String.self, forKey: .siriHeardText)
     }
 
     var formattedDate: String {
