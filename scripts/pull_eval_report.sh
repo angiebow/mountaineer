@@ -24,9 +24,12 @@ xcrun devicectl device copy from \
   --destination "$PULL_DIR"
 
 shopt -s nullglob
-reports=("$PULL_DIR"/Documents/eval-report-*.md)
+# devicectl places the copied contents directly under the destination it actually used
+# (which may not be the exact path passed to --destination), not nested under a
+# "Documents" subfolder — search recursively rather than assuming a fixed layout.
+reports=($(find "$PULL_DIR" -name 'eval-report-*.md'))
 if [ ${#reports[@]} -eq 0 ]; then
-  echo "No eval-report-*.md files found in the app's Documents directory." >&2
+  echo "No eval-report-*.md files found under $PULL_DIR." >&2
   exit 1
 fi
 

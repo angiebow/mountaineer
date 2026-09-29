@@ -6,6 +6,7 @@ import Foundation
 /// the same verdict `ToolCallReviewer` reaches directly, that a `.reject` genuinely skips
 /// the wrapped tool's side effect (no pending hike staged), and that `EvalConfiguration`
 /// defaults to `.baseline` and round-trips through `.treatment`.
+extension EvalLogSharedState {
 struct ReviewedToolsTests {
     @Test func defaultArmIsBaseline() {
         UserDefaults.standard.removeObject(forKey: "eval.arm")
@@ -139,4 +140,5 @@ struct ReviewedToolsTests {
         #expect(Set(baselineNames) == Set(treatmentNames))
         #expect(baselineNames.count == 9)
     }
+}
 }

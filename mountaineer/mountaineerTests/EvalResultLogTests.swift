@@ -2,6 +2,14 @@ import Testing
 import Foundation
 @testable import mountaineer
 
+/// `EvalResultLog` is one process-wide array, so every suite that records to or clears it must
+/// run serially — Swift Testing parallelizes tests by default, and concurrent access to the
+/// shared array crashed the runner. Nesting both suites under this one serialized parent
+/// serializes them against each other, not just within themselves.
+@Suite(.serialized)
+enum EvalLogSharedState {}
+
+extension EvalLogSharedState {
 struct EvalResultLogTests {
     @Test func recordingAppendsAndClearRemovesEverything() {
         EvalResultLog.clear()
@@ -66,4 +74,29 @@ struct EvalResultLogTests {
 
         EvalResultLog.clear()
     }
+
+    @Test func loggingOnlyToolRecordsAProceedVerdictAndForwardsToTheRealTool() async throws {
+        // Found live: parameterless tools (getHikingProgress, etc.) never wrote to
+        // EvalResultLog at all, making every corresponding corpus scenario show "never
+        // called" regardless of what the model actually did. LoggingOnlyTool closes that gap
+        // for the harness without changing the wrapped tool's real behavior.
+        EvalResultLog.clear()
+
+        let wrapped = LoggingOnlyTool(base: GetHikingProgressTool(), arm: .baseline)
+        let wrappedResult = try await wrapped.call(arguments: GetHikingProgressTool.Arguments())
+        let plainResult = try await GetHikingProgressTool().call(arguments: GetHikingProgressTool.Arguments())
+
+        // Forwards to the real tool unchanged — same string GetHikingProgressTool() alone
+        // would produce.
+        #expect(wrappedResult == plainResult)
+
+        let records = EvalResultLog.allRecords()
+        #expect(records.count == 1)
+        #expect(records[0].toolName == "getHikingProgress")
+        #expect(records[0].arm == .baseline)
+        #expect(records[0].verdict == .proceed)
+
+        EvalResultLog.clear()
+    }
+}
 }

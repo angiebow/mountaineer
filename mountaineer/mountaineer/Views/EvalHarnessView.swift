@@ -72,7 +72,7 @@ struct EvalHarnessView: View {
                         .foregroundStyle(color(forPassRate: result.passRate))
                     VStack(alignment: .leading) {
                         Text(result.scenarioID).font(.subheadline)
-                        Text("\(result.matchedCount)/\(result.runs) matched \(result.expectedVerdict.rawValue) · \(result.mismatchedCount) wrong verdict · \(result.neverCalledCount) never called")
+                        Text("\(result.matchedCount)/\(result.runs) matched \(result.expectedVerdict.rawValue) · \(result.mismatchedCount) wrong verdict · \(result.neverCalledCount) never called · \(result.erroredCount) errored")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         // This is the number that should actually differ between a Baseline

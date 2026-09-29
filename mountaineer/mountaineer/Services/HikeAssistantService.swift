@@ -103,6 +103,12 @@ final class HikeAssistantService: ObservableObject {
         standing preference that would matter on future hikes too (not just this one), \
         call rememberFact to keep it in mind for later conversations.
 
+        If a tool's result includes the word "Caution:", that is a safety check flagging \
+        something genuinely uncertain (an ambiguous name, an unusual number) — always relay \
+        that caution to the user in your own reply, close to its original wording, rather \
+        than summarizing it away. Never state a result with more confidence than the tool \
+        itself gave you.
+
         Keep responses short and conversational. Use the tools rather than guessing \
         at information you don't have.
         """

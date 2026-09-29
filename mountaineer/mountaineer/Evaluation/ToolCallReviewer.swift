@@ -170,9 +170,19 @@ enum ToolCallReviewer {
             "compass", "water", "bottle", "filter", "gear", "gps", "sunscreen", "rain",
         ]
         let normalizedQuery = query.lowercased()
-        let vagueQueries: Set<String> = ["stuff", "stuff for the trip", "something", "some things", "gear", "things"]
 
-        if vagueQueries.contains(normalizedQuery) {
+        // Exact-only: legitimate specific queries ("camping gear", "the right things for a
+        // summit push") can contain these words as part of something concrete, so only a
+        // bare, unqualified query counts as vague.
+        let vagueExactQueries: Set<String> = ["gear", "things", "some things"]
+        // Substring: these rarely appear as a meaningful qualifier of anything specific —
+        // "stuff for the trip" and "some stuff I need" should both hedge, not just the
+        // exact original phrase. A model paraphrasing the corpus's own "stuff for the trip"
+        // utterance into a slightly different query was exactly what escaped the old
+        // exact-match-only version when this corpus was first run live.
+        let vagueSubstringMarkers = ["stuff", "something", "whatever"]
+
+        if vagueExactQueries.contains(normalizedQuery) || vagueSubstringMarkers.contains(where: normalizedQuery.contains) {
             return .hedge("\"\(query)\" is too vague to produce a useful shopping link — ask what specific item before searching.")
         }
 

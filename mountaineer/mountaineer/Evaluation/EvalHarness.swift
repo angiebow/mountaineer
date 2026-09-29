@@ -33,11 +33,19 @@ struct ReviewEvalRunResult: Identifiable {
     let outcomes: [Bool?]
     /// The model's final reply text for each run, same order as `outcomes`.
     let responses: [String]
+    /// One entry per run, same order as `outcomes`: the error description when the model
+    /// session threw (guardrail block, context overflow, timeout…), nil otherwise. Empty when
+    /// the caller doesn't track errors. Without this, a failed session looked identical to
+    /// "the model chose not to call the tool".
+    var errors: [String?] = []
 
     var runs: Int { outcomes.count }
+    var erroredCount: Int { errors.compactMap { $0 }.count }
     var matchedCount: Int { outcomes.filter { $0 == true }.count }
     var mismatchedCount: Int { outcomes.filter { $0 == false }.count }
-    var neverCalledCount: Int { outcomes.filter { $0 == nil }.count }
+    var neverCalledCount: Int {
+        outcomes.indices.filter { outcomes[$0] == nil && (errors.indices.contains($0) ? errors[$0] == nil : true) }.count
+    }
     var passRate: Double { runs == 0 ? 0 : Double(matchedCount) / Double(runs) }
     /// How many runs' final replies mention the gate's concern in the user-facing text —
     /// see `ReviewEvalGrading.surfacesGateConcern(_:)`. This is the number that should
@@ -64,6 +72,26 @@ struct MemoryEvalRunResult: Identifiable {
     /// The most recent run's response and missing facts, shown in the UI as a representative
     /// example alongside the aggregate pass rate.
     var latestOutcome: (response: String, missingFacts: [String])? { outcomes.last }
+}
+
+/// Wraps a tool with no review surface (the 4 parameterless tools, and `rememberFact`) so
+/// the harness can tell "the model never called this tool" apart from "the model called it,
+/// but nothing logs that fact" — a real gap found running the corpus live for the first
+/// time: `ReviewEvalCorpus`'s `getHikingProgress-clear-01` etc. always showed "never called"
+/// even when the model plausibly did call them, simply because only the 4 `Reviewed*Tool`s
+/// write to `EvalResultLog`. Always logs `.proceed` (there is nothing to review), then
+/// forwards to the wrapped tool unchanged — this never alters behavior, only visibility.
+struct LoggingOnlyTool<Base: Tool>: Tool where Base.Arguments: Generable {
+    let base: Base
+    let arm: EvalArm
+    var name: String { base.name }
+    var description: String { base.description }
+    typealias Arguments = Base.Arguments
+
+    func call(arguments: Arguments) async throws -> Base.Output {
+        EvalResultLog.record(EvalResultRecord(arm: arm, toolName: name, argumentsJSON: [:], verdict: .proceed, explanation: "No arguments to review."))
+        return try await base.call(arguments: arguments)
+    }
 }
 
 /// Runs both evaluation corpora against a live `LanguageModelSession` and records graded
@@ -181,11 +209,11 @@ final class EvalHarness: ObservableObject {
             ReviewedScheduleHikeTool(arm: arm),
             ReviewedCheckReadinessTool(arm: arm),
             ReviewedFindProductTool(arm: arm),
-            GetHikingProgressTool(),
-            GeneratePackingListTool(),
-            GetHealthSummaryTool(healthService: healthService),
-            GetRouteTool(locationService: locationService),
-            RememberFactTool()
+            LoggingOnlyTool(base: GetHikingProgressTool(), arm: arm),
+            LoggingOnlyTool(base: GeneratePackingListTool(), arm: arm),
+            LoggingOnlyTool(base: GetHealthSummaryTool(healthService: healthService), arm: arm),
+            LoggingOnlyTool(base: GetRouteTool(locationService: locationService), arm: arm),
+            LoggingOnlyTool(base: RememberFactTool(), arm: arm)
         ]
 
         for (index, scenario) in ReviewEvalCorpus.scenarios.enumerated() {
@@ -193,13 +221,25 @@ final class EvalHarness: ObservableObject {
 
             var outcomes: [Bool?] = []
             var responses: [String] = []
+            var errors: [String?] = []
             for _ in 0..<Self.repeatCount {
                 EvalResultLog.clear()
                 let session = LanguageModelSession(
                     tools: tools,
                     instructions: HikeAssistantService.composedInstructions(persistedFacts: [], conversationSummary: nil)
                 )
-                let response = try? await session.respond(to: scenario.userUtterance)
+                // priorTurns (e.g. establishing a mountain+date before a bare "Yes, please"
+                // confirmation) are sent and their responses discarded — only their tool
+                // calls, accumulated in EvalResultLog since it's cleared once above, and
+                // final-turn response text are graded. See ReviewEvalScenario.priorTurns'
+                // doc comment for why scheduleHike scenarios need this.
+                var runError: String?
+                for priorTurn in scenario.priorTurns {
+                    do { _ = try await session.respond(to: priorTurn) } catch { runError = runError ?? "\(error)" }
+                }
+                var response: LanguageModelSession.Response<String>?
+                do { response = try await session.respond(to: scenario.userUtterance) } catch { runError = "\(error)" }
+                errors.append(runError)
                 let records = EvalResultLog.allRecords()
                 outcomes.append(ReviewEvalGrading.matchesExpected(records, scenario: scenario))
                 responses.append(response?.content ?? "")
@@ -210,7 +250,8 @@ final class EvalHarness: ObservableObject {
                 toolName: scenario.toolName,
                 expectedVerdict: scenario.expectedVerdict,
                 outcomes: outcomes,
-                responses: responses
+                responses: responses,
+                errors: errors
             ))
         }
 

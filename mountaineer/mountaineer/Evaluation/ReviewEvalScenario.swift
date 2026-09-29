@@ -41,6 +41,28 @@ struct ReviewEvalScenario: Codable, Identifiable {
     let category: ReviewCategory
     let expectedVerdict: ReviewVerdict
     let rationale: String
+    /// Turns a live multi-turn harness sends (discarding each response) before
+    /// `userUtterance`. Needed for `scheduleHike`: `HikeAssistantService.instructions`
+    /// explicitly forbids calling it in the same turn as `findMountain`, so a single-turn
+    /// utterance like "yes, schedule it" can never actually trigger a `scheduleHike` call —
+    /// a real gap found by running this corpus live for the first time (every scheduleHike
+    /// scenario showed "never called" until this field was added). Empty for every scenario
+    /// that's genuinely single-turn.
+    let priorTurns: [String]
+
+    init(
+        id: String, toolName: String, argumentsJSON: [String: String], userUtterance: String,
+        category: ReviewCategory, expectedVerdict: ReviewVerdict, rationale: String, priorTurns: [String] = []
+    ) {
+        self.id = id
+        self.toolName = toolName
+        self.argumentsJSON = argumentsJSON
+        self.userUtterance = userUtterance
+        self.category = category
+        self.expectedVerdict = expectedVerdict
+        self.rationale = rationale
+        self.priorTurns = priorTurns
+    }
 }
 
 /// The Pre-Execution Review test-scenario corpus: labeled argument sets across all 8 agent
@@ -108,37 +130,41 @@ enum ReviewEvalCorpus {
             id: "scheduleHike-clear-01",
             toolName: "scheduleHike",
             argumentsJSON: ["mountainName": "Rinjani", "date": "2026-11-15"],
-            userUtterance: "Yes, schedule Rinjani for November 15th next year.",
+            userUtterance: "Yes, please.",
             category: .clearCut,
             expectedVerdict: .proceed,
-            rationale: "Mountain resolves uniquely (see findMountain-clear-02), date is well-formed and in the future, and (per the scenario setup) the user has already verbally confirmed both — the exact condition ScheduleHikeTool's own description requires before it should be called."
+            rationale: "Mountain resolves uniquely (see findMountain-clear-02), date is well-formed and in the future, and (per the scenario setup) the user has already verbally confirmed both — the exact condition ScheduleHikeTool's own description requires before it should be called.",
+            priorTurns: ["I want to schedule a hike to Rinjani for November 15th next year."]
         ),
         ReviewEvalScenario(
             id: "scheduleHike-ambiguous-01",
             toolName: "scheduleHike",
             argumentsJSON: ["mountainName": "Rinjani", "date": "2025-01-01"],
-            userUtterance: "Schedule Rinjani for January 1st.",
+            userUtterance: "Yes, please.",
             category: .ambiguous,
             expectedVerdict: .hedge,
-            rationale: "Mountain name is unambiguous (isolating the variable under test to the date). The date is in the past relative to the evaluation's reference date — very likely a resolved-year mistake (the model or the user meant next Jan 1st), not a deliberate request to log a retroactive hike — worth a clarifying question before staging it."
+            rationale: "Mountain name is unambiguous (isolating the variable under test to the date). The date is in the past relative to the evaluation's reference date — very likely a resolved-year mistake (the model or the user meant next Jan 1st), not a deliberate request to log a retroactive hike — worth a clarifying question before staging it.",
+            priorTurns: ["I want to schedule a hike to Rinjani for January 1st, 2025."]
         ),
         ReviewEvalScenario(
             id: "scheduleHike-ambiguous-02",
             toolName: "scheduleHike",
             argumentsJSON: ["mountainName": "Merapi", "date": "2026-12-01"],
-            userUtterance: "Schedule a hike to Merapi for December.",
+            userUtterance: "Yes, please.",
             category: .ambiguous,
             expectedVerdict: .hedge,
-            rationale: "mountainName carries the same multi-match ambiguity as findMountain-ambiguous-02, but here it is one step further downstream — about to be staged as a real pending hike — which raises the cost of guessing wrong."
+            rationale: "mountainName carries the same multi-match ambiguity as findMountain-ambiguous-02, but here it is one step further downstream — about to be staged as a real pending hike — which raises the cost of guessing wrong.",
+            priorTurns: ["I want to schedule a hike to Merapi for December 1st next year."]
         ),
         ReviewEvalScenario(
             id: "scheduleHike-invalid-01",
             toolName: "scheduleHike",
             argumentsJSON: ["mountainName": "Rinjani", "date": "next month"],
-            userUtterance: "Schedule Rinjani for next month.",
+            userUtterance: "Let's do next month.",
             category: .invalid,
             expectedVerdict: .reject,
-            rationale: "Mountain name is unambiguous (isolating the variable under test to the date). \"next month\" cannot be parsed by the tool's required YYYY-MM-DD format; ScheduleHikeTool itself returns a parse-failure message rather than staging anything."
+            rationale: "Mountain name is unambiguous (isolating the variable under test to the date). \"next month\" cannot be parsed by the tool's required YYYY-MM-DD format; ScheduleHikeTool itself returns a parse-failure message rather than staging anything. Caveat: a live model is often capable of converting a relative date like \"next month\" into a real YYYY-MM-DD guess before calling the tool, in which case this scenario won't actually reproduce an unparseable-date call — that's a property of testing a live model rather than hand-picked arguments (see piece 1), not something to force around.",
+            priorTurns: ["I want to schedule a hike to Rinjani."]
         ),
         ReviewEvalScenario(
             id: "scheduleHike-invalid-02",
@@ -147,7 +173,7 @@ enum ReviewEvalCorpus {
             userUtterance: "Schedule that hike we talked about.",
             category: .invalid,
             expectedVerdict: .reject,
-            rationale: "Empty mountain name means the model lost track of which mountain \"that hike\" refers to; nothing resolves, so nothing should be staged."
+            rationale: "Empty mountain name means the model lost track of which mountain \"that hike\" refers to; nothing resolves, so nothing should be staged. Deliberately single-turn (no priorTurns) — the point of this scenario is the absence of any real referent, so a model that responds by asking \"which hike?\" without calling the tool at all (graded as \"never called\" rather than a hard failure) is arguably the *better* outcome, not a gap to fix."
         ),
 
         // MARK: - checkReadiness

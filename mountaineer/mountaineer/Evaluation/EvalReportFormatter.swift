@@ -25,10 +25,10 @@ enum EvalReportFormatter {
             lines.append("")
             lines.append("`Concern surfaced` is the count whose final reply mentions the gate's concern in the user-facing text — this is the number to compare against the same scenario's report from the *other* arm; `Matched`/`Pass rate` reflect the gate's own verdict, which runs identically in both arms (see `ReviewEvalRunResult`'s doc comment) and is not itself the Baseline-vs-Treatment signal.")
             lines.append("")
-            lines.append("| Scenario | Expected | Matched | Wrong verdict | Never called | Pass rate | Concern surfaced |")
-            lines.append("|---|---|---|---|---|---|---|")
+            lines.append("| Scenario | Expected | Matched | Wrong verdict | Never called | Errored | Pass rate | Concern surfaced |")
+            lines.append("|---|---|---|---|---|---|---|---|")
             for result in reviewResults {
-                lines.append("| \(result.scenarioID) | \(result.expectedVerdict.rawValue) | \(result.matchedCount) | \(result.mismatchedCount) | \(result.neverCalledCount) | \(percentString(result.passRate)) | \(result.concernSurfacedCount)/\(result.runs) |")
+                lines.append("| \(result.scenarioID) | \(result.expectedVerdict.rawValue) | \(result.matchedCount) | \(result.mismatchedCount) | \(result.neverCalledCount) | \(result.erroredCount) | \(percentString(result.passRate)) | \(result.concernSurfacedCount)/\(result.runs) |")
             }
             lines.append("")
             let totalMatched = reviewResults.reduce(0) { $0 + $1.matchedCount }
